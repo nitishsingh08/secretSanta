@@ -22,6 +22,35 @@ function sendNoStoreJson(res, statusCode, data) {
   res.status(statusCode).json(data);
 }
 
+function describeStartupError(err) {
+  const code = err?.code ?? null;
+  const name = err?.name || 'Error';
+  const rawMsg = String(err?.message || '');
+  // Scrub any URI/credentials just in case a driver message includes host/userinfo
+  const safeMsg = rawMsg.replace(/mongodb(\+srv)?:\/\/[^\s]+/gi, '[redacted-uri]');
+
+  let hint = 'Check Vercel Runtime Logs for full stack trace.';
+  if (code === 'MISSING_MONGODB_URI' || code === 'EROFS') {
+    hint = 'MONGODB_URI is missing in Vercel Environment Variables (Production) or needs a Redeploy.';
+  } else if (name === 'MongoParseError') {
+    hint = 'MONGODB_URI format is invalid (must start with mongodb+srv:// with no placeholder or extra text).';
+  } else if (code === 8000 || /bad auth|authentication failed/i.test(safeMsg)) {
+    hint = 'MongoDB authentication failed — check the username and password in MONGODB_URI (replace <db_password>).';
+  } else if (name === 'MongoServerSelectionError' || /ENOTFOUND|ETIMEDOUT|ECONNREFUSED/i.test(safeMsg)) {
+    hint = 'Cannot reach MongoDB Atlas cluster — check cluster host and Atlas Network Access (0.0.0.0/0 Active).';
+  }
+
+  return {
+    ok: false,
+    hasMongoUri: Boolean(process.env.MONGODB_URI && process.env.MONGODB_URI.trim()),
+    vercelEnv: process.env.VERCEL_ENV || null,
+    nodeVersion: process.version,
+    errorName: name,
+    errorCode: code,
+    hint,
+  };
+}
+
 /**
  * Build the Express app + Node HTTP server wrapper (`server` kept for test harnesses & local `listen`).
  * Storage initialization (`MongoDB` when `MONGODB_URI` is set, or `SQLite` fallback/in-memory)
@@ -98,12 +127,17 @@ export function createAppServer({
   app.use('/api', express.json({ limit: '64kb' }));
 
   app.get('/api/health', async (_req, res) => {
-    const { store: activeStore } = await ensureService();
-    sendNoStoreJson(res, 200, {
-      ok: true,
-      storage: activeStore.kind,
-      time: new Date().toISOString(),
-    });
+    try {
+      const { store: activeStore } = await ensureService();
+      sendNoStoreJson(res, 200, {
+        ok: true,
+        storage: activeStore.kind,
+        time: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('[health check error]', err);
+      sendNoStoreJson(res, 503, describeStartupError(err));
+    }
   });
 
   app.post('/api/rooms', async (req, res) => {

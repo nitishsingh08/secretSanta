@@ -238,3 +238,28 @@ test('MongoDB store works seamlessly with Express API server lifecycle', async (
   ).json();
   assert.equal(bobReveal.match.name, 'Alice');
 });
+
+test('health endpoint reports diagnostic 503 when MONGODB_URI is missing on Vercel', async (t) => {
+  const prevVercel = process.env.VERCEL;
+  const prevUri = process.env.MONGODB_URI;
+  process.env.VERCEL = '1';
+  delete process.env.MONGODB_URI;
+  t.after(() => {
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+    if (prevUri === undefined) delete process.env.MONGODB_URI;
+    else process.env.MONGODB_URI = prevUri;
+  });
+
+  const { server } = createAppServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const res = await fetch(`${baseUrl}/api/health`);
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.hasMongoUri, false);
+  assert.equal(body.errorCode, 'MISSING_MONGODB_URI');
+});

@@ -1,3 +1,5 @@
+import { MongoClient } from 'mongodb';
+
 const globalClients = (globalThis.__secretSantaMongoClients ??= new Map());
 
 function extractDbNameFromUri(uri, fallback = 'secret_santa') {
@@ -13,10 +15,9 @@ function extractDbNameFromUri(uri, fallback = 'secret_santa') {
 async function getSharedMongoClient(uri) {
   let entry = globalClients.get(uri);
   if (!entry) {
-    const { MongoClient } = await import('mongodb');
     const client = new MongoClient(uri, {
       maxPoolSize: 10,
-      serverSelectionTimeoutMS: 8000,
+      serverSelectionTimeoutMS: 10000,
     });
     const connectPromise = client.connect().catch((err) => {
       globalClients.delete(uri);
