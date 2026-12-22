@@ -49,6 +49,7 @@ export function initReactiveSanta({ onPoke } = {}) {
   let targetBrowR = 0;
   let curBrowL = 0;
   let curBrowR = 0;
+  let rafId = 0;
 
   let mood = 'idle'; // 'idle' | 'celebrate' | 'wink' | 'oops' | 'privacy' | 'typing'
   let moodTimer = 0;
@@ -112,6 +113,7 @@ export function initReactiveSanta({ onPoke } = {}) {
       targetBrowL = 0;
       targetBrowR = 0;
     }
+    ensureTick();
   }
 
   function react(nextMood, durationMs = 1350) {
@@ -170,10 +172,18 @@ export function initReactiveSanta({ onPoke } = {}) {
     targetTilt = Math.max(-4, Math.min(4, (dx / 360) * 4));
     targetShiftX = Math.max(-2.5, Math.min(2.5, (dx / 320) * 2.5));
     targetShiftY = Math.max(-1.8, Math.min(2.4, (dy / 260) * 2.2));
+    ensureTick();
+  }
+
+  function ensureTick() {
+    if (!rafId) {
+      rafId = window.requestAnimationFrame(tick);
+    }
   }
 
   function tick() {
-    const ease = reducedMotion ? 1 : 0.16;
+    rafId = 0;
+    const ease = reducedMotion ? 1 : 0.18;
     curPupilX += (targetPupilX - curPupilX) * ease;
     curPupilY += (targetPupilY - curPupilY) * ease;
     curTilt += (targetTilt - curTilt) * ease;
@@ -181,6 +191,25 @@ export function initReactiveSanta({ onPoke } = {}) {
     curShiftY += (targetShiftY - curShiftY) * ease;
     curBrowL += (targetBrowL - curBrowL) * ease;
     curBrowR += (targetBrowR - curBrowR) * ease;
+
+    const settled =
+      Math.abs(targetPupilX - curPupilX) < 0.006 &&
+      Math.abs(targetPupilY - curPupilY) < 0.006 &&
+      Math.abs(targetTilt - curTilt) < 0.006 &&
+      Math.abs(targetShiftX - curShiftX) < 0.006 &&
+      Math.abs(targetShiftY - curShiftY) < 0.006 &&
+      Math.abs(targetBrowL - curBrowL) < 0.006 &&
+      Math.abs(targetBrowR - curBrowR) < 0.006;
+
+    if (settled) {
+      curPupilX = targetPupilX;
+      curPupilY = targetPupilY;
+      curTilt = targetTilt;
+      curShiftX = targetShiftX;
+      curShiftY = targetShiftY;
+      curBrowL = targetBrowL;
+      curBrowR = targetBrowR;
+    }
 
     pupilL.setAttribute('transform', `translate(${curPupilX.toFixed(2)}, ${curPupilY.toFixed(2)})`);
     pupilR.setAttribute('transform', `translate(${curPupilX.toFixed(2)}, ${curPupilY.toFixed(2)})`);
@@ -191,16 +220,18 @@ export function initReactiveSanta({ onPoke } = {}) {
       `translate(${curShiftX.toFixed(2)}, ${curShiftY.toFixed(2)}) rotate(${curTilt.toFixed(2)} 120 74)`
     );
 
-    window.requestAnimationFrame(tick);
+    if (!settled) {
+      rafId = window.requestAnimationFrame(tick);
+    }
   }
 
   window.addEventListener('pointermove', (e) => {
     updateLookTarget(e.clientX, e.clientY);
-  });
+  }, { passive: true });
 
   window.addEventListener('pointerdown', (e) => {
     updateLookTarget(e.clientX, e.clientY);
-  });
+  }, { passive: true });
 
   document.addEventListener('pointerleave', () => {
     if (!isTypingField && !isPrivacyField) {
@@ -209,8 +240,9 @@ export function initReactiveSanta({ onPoke } = {}) {
       targetTilt = 0;
       targetShiftX = 0;
       targetShiftY = 0;
+      ensureTick();
     }
-  });
+  }, { passive: true });
 
   santaSvg.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
@@ -235,6 +267,7 @@ export function initReactiveSanta({ onPoke } = {}) {
       syncFocusElement(e.target);
       if (!isPrivacyField) {
         targetShiftY = 1.8 + Math.random() * 0.7;
+        ensureTick();
       }
     });
     appRoot.addEventListener('focusout', () => {
@@ -254,7 +287,7 @@ export function initReactiveSanta({ onPoke } = {}) {
 
   applyFacialState();
   scheduleBlink();
-  tick();
+  ensureTick();
 
   return { react };
 }

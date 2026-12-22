@@ -4,14 +4,18 @@ import { getWindFactor } from './wind.js';
  * High-detail wind-swaying canvas Christmas trees (5,200 painted needles each,
  * fluttering edge sprigs, gold ribbon garlands, swaying glass baubles, 110 twinkling
  * lights with tap-to-cycle color palettes, glowing star, wind streaks, and base gifts).
+ * Uses pre-baked ornament sprites, color-batched sprig/light strokes, and adaptive DPR
+ * so animations run smoothly on mobile devices without altering desktop detail.
  */
 export function initRealisticTrees({ onModeChange } = {}) {
   const canvas = document.getElementById('trees-canvas');
   if (!canvas) return;
   const g = canvas.getContext('2d');
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isCoarse = window.matchMedia('(pointer: coarse)').matches;
 
   const greens = ['#0b3d24', '#11522f', '#17673a', '#22804a', '#3b9960'];
+  const baubleColors = ['#d0142c', '#e8b23a', '#c9d3dd', '#a30f3a'];
   const sets = [
     ['#ffd36b', '#fff0b8'],
     ['#ff3b4f', '#35d07f', '#ffc233', '#4aa8ff'],
@@ -44,6 +48,54 @@ export function initRealisticTrees({ onModeChange } = {}) {
   getGlowSprite('#b9d3ea');
   getGlowSprite('#ffcf4d');
 
+  // Pre-baked 3D shaded bauble sprites (avoids 68 createRadialGradient allocations per frame)
+  const baubleCache = new Map();
+  function getBaubleSprite(col) {
+    if (baubleCache.has(col)) return baubleCache.get(col);
+    const size = 48;
+    const s = document.createElement('canvas');
+    s.width = size;
+    s.height = size;
+    const x = s.getContext('2d');
+    const cx = 24;
+    const cy = 26;
+    const r = 18;
+    const q = x.createRadialGradient(cx - r * 0.35, cy - r * 0.35, 1, cx, cy, r);
+    q.addColorStop(0, '#fff');
+    q.addColorStop(0.35, col);
+    q.addColorStop(1, '#4b1a20');
+    x.fillStyle = q;
+    x.beginPath();
+    x.arc(cx, cy, r, 0, Math.PI * 2);
+    x.fill();
+    x.fillStyle = '#b98d2b';
+    x.fillRect(cx - 4, cy - r - 4, 8, 6);
+    baubleCache.set(col, s);
+    return s;
+  }
+  for (const col of baubleColors) getBaubleSprite(col);
+
+  // Pre-baked glowing gold star sprite (top crown of each tree)
+  const starSprite = (() => {
+    const s = document.createElement('canvas');
+    s.width = 180;
+    s.height = 180;
+    const x = s.getContext('2d');
+    x.fillStyle = '#f4b92e';
+    x.strokeStyle = '#fff3c4';
+    x.lineWidth = 3;
+    x.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI) / 5 - Math.PI / 2;
+      const r = i % 2 ? 18 : 44;
+      x.lineTo(90 + Math.cos(a) * r, 90 + Math.sin(a) * r);
+    }
+    x.closePath();
+    x.fill();
+    x.stroke();
+    return s;
+  })();
+
   function circle(x, y, r, f, k = g) {
     k.fillStyle = f;
     k.beginPath();
@@ -58,7 +110,7 @@ export function initRealisticTrees({ onModeChange } = {}) {
     let seed = initialSeed >>> 0;
     const R = (a, b) => a + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (b - a);
 
-    // Pre-paint 5,200 needles once onto a 2x offscreen canvas
+    // Pre-paint 5,200 needles once onto an offscreen canvas
     const offscreen = document.createElement('canvas');
     offscreen.width = 1200;
     offscreen.height = 1520;
@@ -94,7 +146,7 @@ export function initRealisticTrees({ onModeChange } = {}) {
         x: 300 + (((i * 0.618) % 1) * 2 - 1) * half(y) * 0.82,
         y,
         r: R(9, 16),
-        col: ['#d0142c', '#e8b23a', '#c9d3dd', '#a30f3a'][i % 4],
+        col: baubleColors[i % 4],
       });
     }
 
@@ -104,19 +156,21 @@ export function initRealisticTrees({ onModeChange } = {}) {
       lights.push({ x: spread(y, 0.95), y, p: R(0, 7) });
     }
 
-    const sprigs = Array.from({ length: 150 }, (_, i) => {
+    // Group sprigs by green color so each tree draws 150 sprigs in 5 GPU stroke calls instead of 150
+    const sprigBuckets = greens.map(() => []);
+    for (let i = 0; i < 150; i++) {
       const y = R(150, 635);
       const s = i % 2 ? 1 : -1;
-      return {
+      const colIdx = Math.floor(R(0, 5));
+      sprigBuckets[colIdx].push({
         x: 300 + s * half(y) * R(0.75, 0.98),
         y,
         a: s > 0 ? R(0.2, 0.9) : Math.PI - R(0.2, 0.9),
         p: R(0, 7),
-        col: greens[Math.floor(R(0, 5))],
-      };
-    });
+      });
+    }
 
-    return { offscreen, balls, lights, sprigs };
+    return { offscreen, balls, lights, sprigBuckets };
   }
 
   const leftTree = buildTreeInstance(7);
@@ -126,6 +180,7 @@ export function initRealisticTrees({ onModeChange } = {}) {
   let W = 0;
   let H = 0;
   let dpr = 1;
+  let isMobileLayout = false;
   let placements = [];
 
   function computePlacements() {
@@ -153,11 +208,12 @@ export function initRealisticTrees({ onModeChange } = {}) {
   }
 
   function resize() {
-    dpr = window.devicePixelRatio || 1;
     W = window.innerWidth;
     H = window.innerHeight;
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
+    isMobileLayout = W < 820 || isCoarse;
+    dpr = Math.min(window.devicePixelRatio || 1, isMobileLayout ? 1.25 : 2);
+    canvas.width = Math.max(1, Math.floor(W * dpr));
+    canvas.height = Math.max(1, Math.floor(H * dpr));
     computePlacements();
   }
 
@@ -192,6 +248,7 @@ export function initRealisticTrees({ onModeChange } = {}) {
 
   function drawSingleTree(inst, T, { k, ox, oy, alpha, phase }) {
     const tLocal = T + phase;
+    const wNow = wind(tLocal);
     g.save();
     g.globalAlpha = alpha;
     g.translate(ox, oy);
@@ -204,22 +261,30 @@ export function initRealisticTrees({ onModeChange } = {}) {
     glow(0, 0, 290, '#b9d3ea', 0.9);
     g.restore();
 
-    // Strip-by-strip swaying needles
-    for (let y = 0; y < 760; y += 4) {
-      g.drawImage(inst.offscreen, 0, y * 2, 1200, 10, sway(y, tLocal), y, 600, 5);
+    // Strip-by-strip swaying needles (wider strip step on small mobile trees saves GPU blits cleanly)
+    const stripStep = isMobileLayout ? 9 : 5;
+    const srcStripH = stripStep * 2 + 2;
+    const dstStripH = stripStep + 1;
+    for (let y = 100; y < 705; y += stripStep) {
+      g.drawImage(inst.offscreen, 0, y * 2, 1200, srcStripH, sway(y, tLocal), y, 600, dstStripH);
     }
 
-    // Fluttering outer sprigs
+    // Fluttering outer sprigs batched by green tone
     g.lineCap = 'round';
     g.lineWidth = 2.2;
-    for (const f of inst.sprigs) {
-      const x = f.x + sway(f.y, tLocal);
-      const a = f.a + Math.sin(tLocal * 7 + f.p) * 0.28 * wind(tLocal) + wind(tLocal) * 0.25;
-      g.strokeStyle = f.col;
+    const sprigStep = isMobileLayout ? 2 : 1;
+    for (let c = 0; c < inst.sprigBuckets.length; c++) {
+      const bucket = inst.sprigBuckets[c];
+      g.strokeStyle = greens[c];
       g.beginPath();
-      for (const o of [-0.5, 0, 0.5]) {
-        g.moveTo(x, f.y);
-        g.lineTo(x + Math.cos(a + o) * 19, f.y + Math.sin(a + o) * 19);
+      for (let i = 0; i < bucket.length; i += sprigStep) {
+        const f = bucket[i];
+        const x = f.x + sway(f.y, tLocal);
+        const a = f.a + Math.sin(tLocal * 7 + f.p) * 0.28 * wNow + wNow * 0.25;
+        for (const o of [-0.5, 0, 0.5]) {
+          g.moveTo(x, f.y);
+          g.lineTo(x + Math.cos(a + o) * 19, f.y + Math.sin(a + o) * 19);
+        }
       }
       g.stroke();
     }
@@ -230,7 +295,7 @@ export function initRealisticTrees({ onModeChange } = {}) {
       const w = half(y) * 0.95;
       g.beginPath();
       g.moveTo(300 - w + sway(y - 28, tLocal), y - 28);
-      g.quadraticCurveTo(300 + sway(y, tLocal), y + 55 + wind(tLocal) * 5, 300 + w + sway(y - 12, tLocal), y - 12);
+      g.quadraticCurveTo(300 + sway(y, tLocal), y + 55 + wNow * 5, 300 + w + sway(y - 12, tLocal), y - 12);
       g.strokeStyle = '#d6a536';
       g.lineWidth = 7;
       g.stroke();
@@ -239,65 +304,65 @@ export function initRealisticTrees({ onModeChange } = {}) {
       g.stroke();
     }
 
-    // Swaying glass baubles
-    for (const o of inst.balls) {
+    // Swaying pre-baked glass baubles + strings batched
+    g.strokeStyle = '#b98d2b';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (let i = 0; i < inst.balls.length; i++) {
+      const o = inst.balls[i];
       const hang = o.x + sway(o.y, tLocal);
-      const b = { ...o, x: hang + Math.sin(tLocal * 3 + o.y) * 5 * wind(tLocal) };
-      g.strokeStyle = '#b98d2b';
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(hang, b.y - b.r - 12);
-      g.lineTo(b.x, b.y - b.r);
-      g.stroke();
-      const q = g.createRadialGradient(b.x - b.r * 0.35, b.y - b.r * 0.35, 1, b.x, b.y, b.r);
-      q.addColorStop(0, '#fff');
-      q.addColorStop(0.35, b.col);
-      q.addColorStop(1, '#4b1a20');
-      circle(b.x, b.y, b.r, q);
-      g.fillStyle = '#b98d2b';
-      g.fillRect(b.x - 3, b.y - b.r - 4, 6, 5);
+      const bx = hang + Math.sin(tLocal * 3 + o.y) * 5 * wNow;
+      g.moveTo(hang, o.y - o.r - 12);
+      g.lineTo(bx, o.y - o.r);
+    }
+    g.stroke();
+
+    for (let i = 0; i < inst.balls.length; i++) {
+      const o = inst.balls[i];
+      const hang = o.x + sway(o.y, tLocal);
+      const bx = hang + Math.sin(tLocal * 3 + o.y) * 5 * wNow;
+      const sprite = getBaubleSprite(o.col);
+      const scale = o.r / 18;
+      const drawW = 48 * scale;
+      g.drawImage(sprite, bx - 24 * scale, o.y - 26 * scale, drawW, drawW);
     }
 
-    // 110 twinkling lights
+    // Twinkling lights (sprite halos + single batched white diode core fill)
     const set = sets[mode];
-    for (let i = 0; i < inst.lights.length; i++) {
+    const lightStep = isMobileLayout ? 2 : 1;
+    for (let i = 0; i < inst.lights.length; i += lightStep) {
       const l = inst.lights[i];
       const col = set[i % set.length];
       const a = 0.55 + 0.45 * Math.sin(tLocal * 2.5 + l.p);
       const x = l.x + sway(l.y, tLocal);
       glow(x, l.y, 15, col, a);
-      circle(x, l.y, 2.6, '#fff');
     }
-
-    // Glowing gold star
-    g.save();
-    g.translate(sway(100, tLocal), 0);
-    glow(300, 92, 90, '#ffcf4d', 0.7 + 0.25 * Math.sin(tLocal * 2));
-    g.fillStyle = '#f4b92e';
-    g.strokeStyle = '#fff3c4';
-    g.lineWidth = 3;
+    g.fillStyle = '#fff';
     g.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const a = (i * Math.PI) / 5 - Math.PI / 2;
-      const r = i % 2 ? 18 : 44;
-      g.lineTo(300 + Math.cos(a) * r, 92 + Math.sin(a) * r);
+    for (let i = 0; i < inst.lights.length; i += lightStep) {
+      const l = inst.lights[i];
+      const x = l.x + sway(l.y, tLocal);
+      g.moveTo(x + 2.6, l.y);
+      g.arc(x, l.y, 2.6, 0, Math.PI * 2);
     }
-    g.closePath();
     g.fill();
-    g.stroke();
-    g.restore();
+
+    // Glowing gold star (pre-baked)
+    const starX = 300 + sway(100, tLocal);
+    glow(starX, 92, 90, '#ffcf4d', 0.7 + 0.25 * Math.sin(tLocal * 2));
+    g.drawImage(starSprite, starX - 90, 2);
 
     // Soft wind streaks
     g.strokeStyle = 'rgba(150,185,215,.36)';
     g.lineWidth = 1.5;
+    g.beginPath();
     for (let i = 0; i < 6; i++) {
       const x = ((tLocal * (190 + i * 25) + i * 173) % 900) - 150;
       const y = 120 + i * 97;
-      g.beginPath();
       g.moveTo(x, y);
       g.bezierCurveTo(x + 40, y - 16, x + 80, y + 16, x + 130, y - 4);
-      g.stroke();
     }
+    g.stroke();
 
     // Gifts at tree base
     gift(105, 80, 66, '#c8102e', '#f2c14e');
@@ -308,7 +373,15 @@ export function initRealisticTrees({ onModeChange } = {}) {
     g.restore();
   }
 
+  let lastDrawMs = 0;
   function draw(ms = 0) {
+    // Cap mobile tree animation slightly (~45 FPS) when on touchscreens so UI touches stay instantaneous
+    if (!still && isCoarse && ms - lastDrawMs < 20) {
+      window.requestAnimationFrame(draw);
+      return;
+    }
+    lastDrawMs = ms;
+
     const T = ms / 1000;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);

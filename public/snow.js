@@ -1,9 +1,9 @@
 import { getWindFactor, getWindVelocityAt } from './wind.js';
 
 /**
- * Natural multi-depth snowfall carried by organic winter wind gusts and eddies
- * (crisp crystals, soft off-white pellets, blurry bokeh foreground snow, and wispy wind streaks),
- * plus festive confetti celebration bursts.
+ * Natural multi-depth snowfall carried by organic winter wind gusts and eddies,
+ * using pre-baked snow sprites (zero per-frame gradient allocations) and adaptive DPR
+ * so wind-blown snowfall stays ultra-smooth on mobile devices.
  */
 export function initSnowAndConfetti() {
   const snowCanvas = document.getElementById('snow-canvas');
@@ -11,6 +11,7 @@ export function initSnowAndConfetti() {
   const confettiCanvas = document.getElementById('confetti-canvas');
   const confettiCtx = confettiCanvas.getContext('2d');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isCoarse = window.matchMedia('(pointer: coarse)').matches;
 
   let w = 0;
   let h = 0;
@@ -23,18 +24,63 @@ export function initSnowAndConfetti() {
   const snowColors = [
     { fill: '#ffffff', rim: 'rgba(164, 194, 224, 0.58)' },
     { fill: '#edf4fb', rim: 'rgba(150, 182, 216, 0.54)' },
-    { fill: '#f3efe9', rim: 'rgba(176, 174, 172, 0.48)' }, // warm off-white
+    { fill: '#f3efe9', rim: 'rgba(176, 174, 172, 0.48)' },
     { fill: '#dfe9f4', rim: 'rgba(138, 172, 206, 0.58)' },
     { fill: '#f7f4ef', rim: 'rgba(168, 184, 202, 0.5)' },
   ];
 
+  // Pre-baked sprites per palette color (eliminates 150+ createRadialGradient calls per frame)
+  const spriteSets = snowColors.map((pal) => {
+    const blur = document.createElement('canvas');
+    blur.width = 48;
+    blur.height = 48;
+    const bx = blur.getContext('2d');
+    const bGrad = bx.createRadialGradient(24, 24, 0, 24, 24, 24);
+    bGrad.addColorStop(0, pal.fill);
+    bGrad.addColorStop(0.45, pal.rim);
+    bGrad.addColorStop(1, 'rgba(220, 234, 248, 0)');
+    bx.fillStyle = bGrad;
+    bx.fillRect(0, 0, 48, 48);
+
+    const pellet = document.createElement('canvas');
+    pellet.width = 24;
+    pellet.height = 24;
+    const px = pellet.getContext('2d');
+    px.fillStyle = pal.fill;
+    px.strokeStyle = pal.rim;
+    px.lineWidth = 1.6;
+    px.beginPath();
+    px.arc(12, 12, 8.6, 0, Math.PI * 2);
+    px.fill();
+    px.stroke();
+
+    const crystal = document.createElement('canvas');
+    crystal.width = 32;
+    crystal.height = 32;
+    const cx = crystal.getContext('2d');
+    cx.translate(16, 16);
+    cx.strokeStyle = pal.rim;
+    cx.lineWidth = 2.1;
+    cx.lineCap = 'round';
+    cx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      cx.rotate(Math.PI / 3);
+      cx.moveTo(0, 0);
+      cx.lineTo(0, -12);
+      cx.moveTo(-3.4, -8.6);
+      cx.lineTo(0, -5.8);
+      cx.lineTo(3.4, -8.6);
+    }
+    cx.stroke();
+
+    return { blur, pellet, crystal };
+  });
+
   function createFlake(randomY = false) {
     const roll = Math.random();
-    const palette = snowColors[Math.floor(Math.random() * snowColors.length)];
+    const palIdx = Math.floor(Math.random() * spriteSets.length);
 
-    // 3 natural depth layers responding proportionally to wind gusts
     if (roll < 0.2) {
-      // Blurry foreground bokeh snow puffs caught strongly by breeze
       const r = 10 + Math.random() * 14;
       return {
         kind: 'blur',
@@ -50,14 +96,12 @@ export function initSnowAndConfetti() {
         lastStepX: 0,
         lastStepY: 0,
         alpha: 0.36 + Math.random() * 0.26,
-        fill: palette.fill,
-        rim: palette.rim,
+        palIdx,
         pushScale: 1.35,
       };
     }
 
     if (roll < 0.62) {
-      // Crisp, well-defined snow crystals & soft off-white pellets swirling in wind
       const r = 3.2 + Math.random() * 3.8;
       return {
         kind: Math.random() < 0.46 ? 'crystal' : 'pellet',
@@ -73,13 +117,11 @@ export function initSnowAndConfetti() {
         lastStepX: 0,
         lastStepY: 0,
         alpha: 0.8 + Math.random() * 0.2,
-        fill: palette.fill,
-        rim: palette.rim,
+        palIdx,
         pushScale: 1.0,
       };
     }
 
-    // Soft far misty snow drifting steadily across the sky
     const r = 1.8 + Math.random() * 2.4;
     return {
       kind: 'mist',
@@ -95,8 +137,7 @@ export function initSnowAndConfetti() {
       lastStepX: 0,
       lastStepY: 0,
       alpha: 0.58 + Math.random() * 0.3,
-      fill: palette.fill,
-      rim: palette.rim,
+      palIdx,
       pushScale: 0.55,
     };
   }
@@ -114,110 +155,80 @@ export function initSnowAndConfetti() {
   }
 
   function resize() {
-    const dpr = window.devicePixelRatio || 1;
     w = window.innerWidth;
     h = window.innerHeight;
+    const isMobile = w < 820 || isCoarse;
+    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 2);
 
     for (const [canvas, ctx] of [
       [snowCanvas, snowCtx],
       [confettiCanvas, confettiCtx],
     ]) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+      canvas.width = Math.max(1, Math.floor(w * dpr));
+      canvas.height = Math.max(1, Math.floor(h * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    const targetCount = Math.min(220, Math.floor((w * h) / 4800));
+    const maxFlakes = isMobile ? 110 : 220;
+    const divisor = isMobile ? 6400 : 4800;
+    const targetCount = Math.min(maxFlakes, Math.max(45, Math.floor((w * h) / divisor)));
     flakes = Array.from({ length: targetCount }, () => createFlake(true));
 
-    const wispCount = w < 720 ? 5 : 9;
+    const wispCount = isMobile ? 4 : 9;
     windWisps = Array.from({ length: wispCount }, () => createWindWisp(true));
   }
 
   function drawFlake(f) {
-    snowCtx.save();
+    const sprites = spriteSets[f.palIdx];
     snowCtx.globalAlpha = f.alpha;
 
-    // Subtle wind-streak motion tail during strong gusts
-    const speed = Math.hypot(f.lastStepX, f.lastStepY);
-    if (!reducedMotion && f.kind !== 'mist' && speed > 2.15) {
-      const tailScale = Math.min(3.6, (speed - 1.8) * 1.15);
-      const tx = f.x - f.lastStepX * tailScale;
-      const ty = f.y - f.lastStepY * tailScale;
-      const trailGrad = snowCtx.createLinearGradient(f.x, f.y, tx, ty);
-      trailGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-      trailGrad.addColorStop(1, 'rgba(220, 236, 250, 0)');
-      snowCtx.strokeStyle = trailGrad;
-      snowCtx.lineWidth = Math.max(0.8, f.r * (f.kind === 'blur' ? 0.35 : 0.45));
+    // Lightweight wind-motion trail on fast blown flakes (no per-flake gradient objects)
+    const speedSq = f.lastStepX * f.lastStepX + f.lastStepY * f.lastStepY;
+    if (!reducedMotion && f.kind !== 'mist' && speedSq > 4.8) {
+      const speed = Math.sqrt(speedSq);
+      const tailScale = Math.min(3.4, (speed - 1.8) * 1.1);
+      snowCtx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+      snowCtx.lineWidth = Math.max(0.8, f.r * (f.kind === 'blur' ? 0.32 : 0.42));
       snowCtx.lineCap = 'round';
       snowCtx.beginPath();
       snowCtx.moveTo(f.x, f.y);
-      snowCtx.lineTo(tx, ty);
+      snowCtx.lineTo(f.x - f.lastStepX * tailScale, f.y - f.lastStepY * tailScale);
       snowCtx.stroke();
     }
 
     if (f.kind === 'blur' || f.kind === 'mist') {
-      const grad = snowCtx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r);
-      grad.addColorStop(0, f.fill);
-      grad.addColorStop(0.45, f.rim);
-      grad.addColorStop(1, 'rgba(220, 234, 248, 0)');
-      snowCtx.fillStyle = grad;
-      snowCtx.beginPath();
-      snowCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-      snowCtx.fill();
+      const d = f.r * 2;
+      snowCtx.drawImage(sprites.blur, f.x - f.r, f.y - f.r, d, d);
     } else if (f.kind === 'pellet') {
-      snowCtx.fillStyle = f.fill;
-      snowCtx.strokeStyle = f.rim;
-      snowCtx.lineWidth = 0.9;
-      snowCtx.beginPath();
-      snowCtx.arc(f.x, f.y, f.r * 0.72, 0, Math.PI * 2);
-      snowCtx.fill();
-      snowCtx.stroke();
+      const d = f.r * 2.15;
+      snowCtx.drawImage(sprites.pellet, f.x - d * 0.5, f.y - d * 0.5, d, d);
     } else {
-      // Crisp delicate ice crystal rotating smoothly in the breeze
+      const d = f.r * 2.6;
+      snowCtx.save();
       snowCtx.translate(f.x, f.y);
       snowCtx.rotate(f.a);
-      snowCtx.strokeStyle = f.rim;
-      snowCtx.lineWidth = Math.max(1, f.r / 5.2);
-      snowCtx.lineCap = 'round';
-      snowCtx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        snowCtx.rotate(Math.PI / 3);
-        snowCtx.moveTo(0, 0);
-        snowCtx.lineTo(0, -f.r);
-        snowCtx.moveTo(-f.r * 0.28, -f.r * 0.72);
-        snowCtx.lineTo(0, -f.r * 0.48);
-        snowCtx.lineTo(f.r * 0.28, -f.r * 0.72);
-      }
-      snowCtx.stroke();
+      snowCtx.drawImage(sprites.crystal, -d * 0.5, -d * 0.5, d, d);
+      snowCtx.restore();
     }
-
-    snowCtx.restore();
   }
 
   function drawWindWisps(tSec, gustFactor) {
     if (reducedMotion || gustFactor <= 0.15) return;
     const visibility = Math.min(1, Math.max(0, (gustFactor - 0.1) * 1.15));
 
-    snowCtx.save();
     snowCtx.lineCap = 'round';
-    for (const s of windWisps) {
-      s.x += (s.speed + gustFactor * 3.8);
+    snowCtx.lineWidth = 1.4;
+    snowCtx.strokeStyle = `rgba(165, 200, 232, ${(0.12 * visibility).toFixed(3)})`;
+    snowCtx.beginPath();
+    for (let i = 0; i < windWisps.length; i++) {
+      const s = windWisps[i];
+      s.x += s.speed + gustFactor * 3.8;
       s.y += 0.35 + Math.sin(tSec * 1.8 + s.phase) * 0.35;
       if (s.x > w + 60) {
         s.x = -s.len - 40 - Math.random() * 120;
         s.y = 50 + Math.random() * Math.max(200, h - 130);
       }
 
-      const g = snowCtx.createLinearGradient(s.x, s.y, s.x + s.len, s.y);
-      const a = s.alpha * visibility;
-      g.addColorStop(0, 'rgba(165, 200, 232, 0)');
-      g.addColorStop(0.5, `rgba(165, 200, 232, ${a})`);
-      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-
-      snowCtx.strokeStyle = g;
-      snowCtx.lineWidth = 1.4;
-      snowCtx.beginPath();
       snowCtx.moveTo(s.x, s.y);
       snowCtx.bezierCurveTo(
         s.x + s.len * 0.33,
@@ -227,9 +238,8 @@ export function initSnowAndConfetti() {
         s.x + s.len,
         s.y - s.amp * 0.25
       );
-      snowCtx.stroke();
     }
-    snowCtx.restore();
+    snowCtx.stroke();
   }
 
   function drawConfettiPiece(p) {
@@ -266,15 +276,19 @@ export function initSnowAndConfetti() {
     pointer.wakeX *= 0.85;
     pointer.wakeY *= 0.85;
 
+    const hasPointer = pointer.x > -500;
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i];
-      const dx = f.x - pointer.x;
-      const dy = f.y - pointer.y;
-      const d = Math.hypot(dx, dy);
-      if (d < 135 && d > 0) {
-        const push = ((135 - d) / 135) * f.pushScale;
-        f.vx += (dx / d) * push * 1.05 + pointer.wakeX * push * 0.14;
-        f.vy += (dy / d) * push * 1.05 + pointer.wakeY * push * 0.14;
+      if (hasPointer) {
+        const dx = f.x - pointer.x;
+        const dy = f.y - pointer.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < 18225 && dSq > 0.01) {
+          const d = Math.sqrt(dSq);
+          const push = ((135 - d) / 135) * f.pushScale;
+          f.vx += (dx / d) * push * 1.05 + pointer.wakeX * push * 0.14;
+          f.vy += (dy / d) * push * 1.05 + pointer.wakeY * push * 0.14;
+        }
       }
 
       const windVel = reducedMotion ? { wx: 0.4, wy: 0 } : getWindVelocityAt(f.x, f.y, tSec);
@@ -300,6 +314,7 @@ export function initSnowAndConfetti() {
       if (f.x > w + f.r + 24) f.x = -f.r - 16;
       drawFlake(f);
     }
+    snowCtx.globalAlpha = 1;
 
     if (confetti.length > 0) {
       confettiCtx.clearRect(0, 0, w, h);
@@ -329,7 +344,8 @@ export function initSnowAndConfetti() {
   const palette = ['#e3263f', '#f5b82e', '#1fa855', '#3498db', '#ff7084'];
 
   function burstConfetti({ count = 90, originX = w / 2, originY = h * 0.46 } = {}) {
-    for (let i = 0; i < count; i++) {
+    const scaledCount = w < 820 || isCoarse ? Math.round(count * 0.65) : count;
+    for (let i = 0; i < scaledCount; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 3 + Math.random() * 10;
       confetti.push({
@@ -368,13 +384,13 @@ export function initSnowAndConfetti() {
     pointer.lastY = -999;
   };
 
-  window.addEventListener('pointermove', onMove);
-  window.addEventListener('pointerdown', onMove);
+  window.addEventListener('pointermove', onMove, { passive: true });
+  window.addEventListener('pointerdown', onMove, { passive: true });
   window.addEventListener('pointerup', (e) => {
     if (e.pointerType !== 'mouse') onOff();
-  });
-  window.addEventListener('pointercancel', onOff);
-  document.addEventListener('pointerleave', onOff);
+  }, { passive: true });
+  window.addEventListener('pointercancel', onOff, { passive: true });
+  document.addEventListener('pointerleave', onOff, { passive: true });
   window.addEventListener('resize', resize);
 
   resize();

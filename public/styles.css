@@ -95,6 +95,7 @@ body {
   width: 240px;
   z-index: 1;
   pointer-events: none;
+  will-change: transform;
   animation: sleighFly 34s linear infinite;
 }
 
@@ -871,6 +872,40 @@ h2 {
   font-size: 13px;
   font-weight: 600;
   box-shadow: 0 10px 26px rgba(24, 52, 86, 0.25);
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .snow-texture {
+    display: none;
+  }
+  .lights {
+    transform: translateZ(0);
+  }
+  .led-ambient,
+  .led-bloom {
+    animation: none;
+  }
+  .tap-play-btn {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .glass {
+    -webkit-backdrop-filter: blur(8px) saturate(140%);
+    backdrop-filter: blur(8px) saturate(140%);
+    background:
+      linear-gradient(
+        128deg,
+        rgba(255, 255, 255, 0.72) 0%,
+        rgba(235, 245, 255, 0.52) 48%,
+        rgba(242, 249, 255, 0.68) 100%
+      );
+  }
+  .santa-peek {
+    filter: none;
+  }
+  .melt-edge {
+    filter: none;
+  }
 }
 
 @media (max-width: 720px) {

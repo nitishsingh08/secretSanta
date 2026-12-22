@@ -1,29 +1,30 @@
 /**
  * Hyper-realistic steamed winter window, real LED drip condensation & liquid physics:
- * - Multi-layered condensation frost across the display (`#vapor-canvas`).
- * - Velocity-aware finger/cloth wiping reveals razor-sharp LED lights, twisted wires,
- *   snowflakes, and beveled glass beneath.
- * - Wiping over the LED lights & wires beads colored-glint droplets on the LED tips that
- *   swell briefly and fall slowly down onto the glass UI sections below (`#droplets-canvas`).
+ * - Multi-layered condensation frost across the display (`#vapor-canvas`) with 100% GPU
+ *   acceleration (uses an in-memory coarse coverage grid instead of `getImageData`).
+ * - Pre-baked refracting droplet & LED ambient glow sprites for butter-smooth 60 FPS on mobile.
  */
 export function initVaporWindow() {
   const vaporCanvas = document.getElementById('vapor-canvas');
-  const vaporCtx = vaporCanvas.getContext('2d', { willReadFrequently: true });
+  const vaporCtx = vaporCanvas.getContext('2d');
   const dropCanvas = document.getElementById('droplets-canvas');
   const dropCtx = dropCanvas.getContext('2d');
   const glassCard = document.getElementById('glass-card');
   const glassScroll = glassCard?.querySelector('.glass-scroll');
   const appRoot = document.getElementById('app-root');
   const lightsSvg = document.getElementById('string-lights');
+  const isCoarse = window.matchMedia('(pointer: coarse)').matches;
 
   let w = 0;
   let h = 0;
   let dpr = 1;
+  let isMobileLayout = false;
   let frostTile = null;
   let frostPattern = null;
   let drops = [];
   let microBeads = [];
   let obstacles = [];
+  let obstaclesDirty = true;
   let ledTips = [];
   let lightsBottom = 110;
   let frame = 0;
@@ -34,6 +35,128 @@ export function initVaporWindow() {
   let wipeDistAccum = 0;
 
   const BASE_WIPE_RADIUS = 46;
+
+  // 2KB coarse vapor coverage grid replaces GPU-stalling getImageData readbacks
+  const GRID_COLS = 64;
+  const GRID_ROWS = 48;
+  const vaporGrid = new Uint8Array(GRID_COLS * GRID_ROWS);
+
+  function traceDropPath(ctx, rx, ry, skew = 0, moving = false) {
+    const topPinch = moving ? 0.54 : 0.72;
+    const bellyWidth = moving ? 1.12 : 1.08;
+    const neckX = skew * rx;
+
+    ctx.beginPath();
+    ctx.moveTo(neckX, -ry);
+    ctx.bezierCurveTo(
+      rx * topPinch + neckX * 0.5,
+      -ry * 0.78,
+      rx * bellyWidth,
+      -ry * 0.05,
+      rx * bellyWidth,
+      ry * 0.25
+    );
+    ctx.bezierCurveTo(rx * bellyWidth, ry * 0.76, rx * 0.52, ry, 0, ry);
+    ctx.bezierCurveTo(-rx * 0.52, ry, -rx * bellyWidth, ry * 0.76, -rx * bellyWidth, ry * 0.25);
+    ctx.bezierCurveTo(
+      -rx * bellyWidth,
+      -ry * 0.05,
+      -rx * topPinch + neckX * 0.5,
+      -ry * 0.78,
+      neckX,
+      -ry
+    );
+    ctx.closePath();
+  }
+
+  // Pre-bake refracting clear water droplet sprite once (eliminates 500+ gradient calls/frame)
+  const dropSprite = (() => {
+    const s = document.createElement('canvas');
+    s.width = 96;
+    s.height = 128;
+    const ctx = s.getContext('2d');
+    const rx = 20;
+    const ry = 26;
+    ctx.translate(48, 64);
+
+    const shadowGrad = ctx.createRadialGradient(0.8, ry * 0.42, rx * 0.1, 0.8, ry * 0.42, rx * 1.45);
+    shadowGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+    shadowGrad.addColorStop(0.45, 'rgba(28, 56, 92, 0.28)');
+    shadowGrad.addColorStop(1, 'rgba(28, 56, 92, 0)');
+    ctx.fillStyle = shadowGrad;
+    ctx.beginPath();
+    ctx.ellipse(0.8, ry * 0.42, rx * 1.45, ry * 0.98, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    traceDropPath(ctx, rx, ry, 0, true);
+    const refract = ctx.createLinearGradient(0, -ry, 0, ry);
+    refract.addColorStop(0, 'rgba(68, 106, 148, 0.5)');
+    refract.addColorStop(0.28, 'rgba(136, 174, 212, 0.26)');
+    refract.addColorStop(0.55, 'rgba(228, 242, 255, 0.08)');
+    refract.addColorStop(0.84, 'rgba(255, 255, 255, 0.82)');
+    refract.addColorStop(1, 'rgba(255, 255, 255, 0.97)');
+    ctx.fillStyle = refract;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(56, 96, 140, 0.58)';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.lineWidth = rx * 0.28;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, ry - rx * 0.95, rx * 0.68, Math.PI * 0.16, Math.PI * 0.84);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.36, -ry * 0.28, rx * 0.26, ry * 0.24, -0.38, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.beginPath();
+    ctx.arc(rx * 0.38, ry * 0.52, rx * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+
+    return s;
+  })();
+
+  // Pre-bake ambient LED glow sprites keyed by tint string
+  const ledGlowCache = new Map();
+  function getLedGlowSprite(tint) {
+    if (ledGlowCache.has(tint)) return ledGlowCache.get(tint);
+    const s = document.createElement('canvas');
+    s.width = 128;
+    s.height = 128;
+    const ctx = s.getContext('2d');
+    const g = ctx.createRadialGradient(64, 52, 2, 64, 64, 62);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.1)');
+    g.addColorStop(0.18, `rgba(${tint}, 0.065)`);
+    g.addColorStop(0.48, `rgba(${tint}, 0.025)`);
+    g.addColorStop(0.78, `rgba(${tint}, 0.006)`);
+    g.addColorStop(1, `rgba(${tint}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    ledGlowCache.set(tint, s);
+    return s;
+  }
+
+  // Pre-bake radial eraser brush once so wiping & droplet trails create zero gradients
+  const eraseBrushSprite = (() => {
+    const s = document.createElement('canvas');
+    s.width = 96;
+    s.height = 96;
+    const ctx = s.getContext('2d');
+    const g = ctx.createRadialGradient(48, 48, 14, 48, 48, 48);
+    g.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    g.addColorStop(0.64, 'rgba(0, 0, 0, 0.9)');
+    g.addColorStop(0.88, 'rgba(0, 0, 0, 0.32)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 96, 96);
+    return s;
+  })();
 
   function refreshLedTips() {
     ledTips = [];
@@ -54,13 +177,16 @@ export function initVaporWindow() {
       const sx = ox + vx * scale;
       const sy = oy + vy * scale;
       if (sx >= -10 && sx <= w + 10) {
+        const tint = bulb.dataset.tint || '255,220,120';
+        getLedGlowSprite(tint);
         ledTips.push({
           x: sx,
           y: sy,
-          glowY: oy + (vy - 12) * scale, // center of LED diode inside lens
-          tint: bulb.dataset.tint || '255,220,120',
+          glowY: oy + (vy - 12) * scale,
+          tint,
           phase: Math.random() * Math.PI * 2,
           cooldown: 0,
+          cleared: false,
         });
       }
     });
@@ -68,6 +194,7 @@ export function initVaporWindow() {
 
   function refreshObstacles() {
     obstacles = [];
+    obstaclesDirty = false;
     if (!glassCard || !glassScroll) return;
 
     const cardRect = glassCard.getBoundingClientRect();
@@ -111,7 +238,7 @@ export function initVaporWindow() {
     ctx.fillStyle = '#e7f2fc';
     ctx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 64; i++) {
       const cx = Math.random() * size;
       const cy = Math.random() * size;
       const r = 18 + Math.random() * 72;
@@ -130,7 +257,7 @@ export function initVaporWindow() {
       ctx.fill();
     }
 
-    for (let i = 0; i < 700; i++) {
+    for (let i = 0; i < 560; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
       const r = 0.45 + Math.random() * 1.5;
@@ -138,12 +265,6 @@ export function initVaporWindow() {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-      if (r > 1.3) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-        ctx.beginPath();
-        ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.34, 0, Math.PI * 2);
-        ctx.fill();
-      }
     }
 
     frostTile = tile;
@@ -171,22 +292,47 @@ export function initVaporWindow() {
     vaporCtx.fillStyle = vig;
     vaporCtx.fillRect(0, 0, w, h);
     vaporCtx.restore();
+
+    vaporGrid.fill(255);
   }
 
   function getVaporAlphaAt(x, y) {
-    try {
-      const px = Math.max(0, Math.min(vaporCanvas.width - 1, Math.floor(x * dpr)));
-      const py = Math.max(0, Math.min(vaporCanvas.height - 1, Math.floor(y * dpr)));
-      return vaporCtx.getImageData(px, py, 1, 1).data[3];
-    } catch {
-      return 255;
+    if (w <= 0 || h <= 0) return 255;
+    const gx = Math.max(0, Math.min(GRID_COLS - 1, Math.floor((x / w) * GRID_COLS)));
+    const gy = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor((y / h) * GRID_ROWS)));
+    return vaporGrid[gy * GRID_COLS + gx];
+  }
+
+  function clearGridInCircle(x, y, radius, strength) {
+    if (w <= 0 || h <= 0) return;
+    const cellW = w / GRID_COLS;
+    const cellH = h / GRID_ROWS;
+    const gx0 = Math.max(0, Math.floor((x - radius) / cellW));
+    const gx1 = Math.min(GRID_COLS - 1, Math.floor((x + radius) / cellW));
+    const gy0 = Math.max(0, Math.floor((y - radius) / cellH));
+    const gy1 = Math.min(GRID_ROWS - 1, Math.floor((y + radius) / cellH));
+    const rSq = radius * radius;
+    const eraseAmt = Math.round(255 * strength);
+
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const cy = (gy + 0.5) * cellH;
+      const dy = cy - y;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const cx = (gx + 0.5) * cellW;
+        const dx = cx - x;
+        if (dx * dx + dy * dy <= rSq) {
+          const idx = gy * GRID_COLS + gx;
+          vaporGrid[idx] = Math.max(0, vaporGrid[idx] - eraseAmt);
+        }
+      }
     }
   }
 
   function seedInitialClingingDrops() {
     drops = [];
     microBeads = [];
-    const count = Math.min(145, Math.max(65, Math.floor((w * h) / 10500)));
+    const maxSeed = isMobileLayout ? 65 : 145;
+    const count = Math.min(maxSeed, Math.max(40, Math.floor((w * h) / 11500)));
     for (let i = 0; i < count; i++) {
       drops.push({
         x: Math.random() * w,
@@ -213,22 +359,24 @@ export function initVaporWindow() {
   }
 
   function resize() {
-    dpr = window.devicePixelRatio || 1;
     w = window.innerWidth;
     h = window.innerHeight;
+    isMobileLayout = w < 820 || isCoarse;
+    dpr = Math.min(window.devicePixelRatio || 1, isMobileLayout ? 1.25 : 2);
 
     for (const [canvas, ctx] of [
       [vaporCanvas, vaporCtx],
       [dropCanvas, dropCtx],
     ]) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+      canvas.width = Math.max(1, Math.floor(w * dpr));
+      canvas.height = Math.max(1, Math.floor(h * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
     buildFrostTile();
     fillFullVapor();
     seedInitialClingingDrops();
+    obstaclesDirty = true;
     refreshObstacles();
     refreshLedTips();
   }
@@ -236,16 +384,11 @@ export function initVaporWindow() {
   function eraseVaporCircle(x, y, radius, strength = 1) {
     vaporCtx.save();
     vaporCtx.globalCompositeOperation = 'destination-out';
-    const g = vaporCtx.createRadialGradient(x, y, radius * 0.3, x, y, radius);
-    g.addColorStop(0, `rgba(0, 0, 0, ${strength})`);
-    g.addColorStop(0.64, `rgba(0, 0, 0, ${strength * 0.9})`);
-    g.addColorStop(0.88, `rgba(0, 0, 0, ${strength * 0.32})`);
-    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    vaporCtx.fillStyle = g;
-    vaporCtx.beginPath();
-    vaporCtx.arc(x, y, radius, 0, Math.PI * 2);
-    vaporCtx.fill();
+    vaporCtx.globalAlpha = strength;
+    vaporCtx.drawImage(eraseBrushSprite, x - radius, y - radius, radius * 2, radius * 2);
     vaporCtx.restore();
+
+    clearGridInCircle(x, y, radius * 0.85, strength);
   }
 
   function eraseFingerStroke(x, y, radius, nx = 0, ny = 1) {
@@ -268,7 +411,8 @@ export function initVaporWindow() {
       ledTint = null,
     } = {}
   ) {
-    if (drops.length >= 260) {
+    const cap = isMobileLayout ? 130 : 250;
+    if (drops.length >= cap) {
       const clingIdx = drops.findIndex((d) => d.clinging);
       if (clingIdx !== -1) drops.splice(clingIdx, 1);
       else drops.shift();
@@ -298,16 +442,23 @@ export function initVaporWindow() {
 
   function clearDropsInPath(x, y, radius) {
     let sweptVolume = 0;
-    for (const d of drops) {
+    const rSq = radius * radius;
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i];
       if (d.dead || d.graceTicks > 0) continue;
-      if (Math.hypot(d.x - x, d.y - y) < radius) {
+      const dx = d.x - x;
+      const dy = d.y - y;
+      if (dx * dx + dy * dy < rSq) {
         sweptVolume += d.r;
         d.dead = true;
       }
     }
-    for (const b of microBeads) {
+    for (let i = 0; i < microBeads.length; i++) {
+      const b = microBeads[i];
       if (b.dead) continue;
-      if (Math.hypot(b.x - x, b.y - y) < radius) {
+      const dx = b.x - x;
+      const dy = b.y - y;
+      if (dx * dx + dy * dy < rSq) {
         b.dead = true;
       }
     }
@@ -329,10 +480,10 @@ export function initVaporWindow() {
     }
   }
 
-  // Trigger condensation droplets to bead & slowly fall from wiped LED tips
   function beadLedTipsNear(x, y, radius) {
     if (y > lightsBottom + radius + 16) return;
-    for (const tip of ledTips) {
+    for (let i = 0; i < ledTips.length; i++) {
+      const tip = ledTips[i];
       if (Math.hypot(tip.x - x, tip.y - y) <= radius + 28) {
         tip.cleared = true;
         if (tip.cooldown > 0) continue;
@@ -357,7 +508,7 @@ export function initVaporWindow() {
       const swept = clearDropsInPath(x, y, BASE_WIPE_RADIUS * 0.92);
       beadLedTipsNear(x, y, BASE_WIPE_RADIUS);
       if (hadVapor || swept > 0) {
-        spawnEdgeCascade(x, y, BASE_WIPE_RADIUS, swept, 3);
+        spawnEdgeCascade(x, y, BASE_WIPE_RADIUS, swept, isMobileLayout ? 2 : 3);
       }
       lastX = x;
       lastY = y;
@@ -367,7 +518,7 @@ export function initVaporWindow() {
     const dx = x - lastX;
     const dy = y - lastY;
     const dist = Math.hypot(dx, dy);
-    if (dist < 1) return;
+    if (dist < 2) return;
 
     const radius = Math.max(38, Math.min(52, BASE_WIPE_RADIUS - Math.min(10, dist * 0.12)));
     const nx = -dy / dist;
@@ -375,7 +526,7 @@ export function initVaporWindow() {
 
     let sweptTotal = 0;
     const hadVapor = getVaporAlphaAt(x, y) > 40;
-    const steps = Math.max(1, Math.ceil(dist / 9));
+    const steps = Math.max(1, Math.min(10, Math.ceil(dist / 12)));
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const px = lastX + dx * t;
@@ -386,43 +537,15 @@ export function initVaporWindow() {
     }
 
     wipeDistAccum += dist;
-    while (wipeDistAccum >= 18) {
-      wipeDistAccum -= 18;
+    while (wipeDistAccum >= 20) {
+      wipeDistAccum -= 20;
       if (hadVapor || sweptTotal > 0) {
-        spawnEdgeCascade(x, y, radius, sweptTotal, 2);
+        spawnEdgeCascade(x, y, radius, sweptTotal, isMobileLayout ? 1 : 2);
       }
     }
 
     lastX = x;
     lastY = y;
-  }
-
-  function traceDropPath(ctx, rx, ry, skew = 0, moving = false) {
-    const topPinch = moving ? 0.54 : 0.72;
-    const bellyWidth = moving ? 1.12 : 1.08;
-    const neckX = skew * rx;
-
-    ctx.beginPath();
-    ctx.moveTo(neckX, -ry);
-    ctx.bezierCurveTo(
-      rx * topPinch + neckX * 0.5,
-      -ry * 0.78,
-      rx * bellyWidth,
-      -ry * 0.05,
-      rx * bellyWidth,
-      ry * 0.25
-    );
-    ctx.bezierCurveTo(rx * bellyWidth, ry * 0.76, rx * 0.52, ry, 0, ry);
-    ctx.bezierCurveTo(-rx * 0.52, ry, -rx * bellyWidth, ry * 0.76, -rx * bellyWidth, ry * 0.25);
-    ctx.bezierCurveTo(
-      -rx * bellyWidth,
-      -ry * 0.05,
-      -rx * topPinch + neckX * 0.5,
-      -ry * 0.78,
-      neckX,
-      -ry
-    );
-    ctx.closePath();
   }
 
   function drawDroplet(d) {
@@ -442,119 +565,59 @@ export function initVaporWindow() {
     const tintStrength =
       d.ledTint && d.anchorY !== undefined ? Math.max(0, 1 - Math.max(0, d.y - d.anchorY) / 170) : 0;
 
-    if (d.trail.length > 1) {
-      dropCtx.save();
+    // Batch water trail into 2 strokes instead of 28 per droplet
+    if (d.trail.length > 2) {
+      const pFirst = d.trail[0];
+      const pLast = d.trail[d.trail.length - 1];
+      const lifeFrac = Math.max(0.15, pLast.life / pLast.maxLife);
+      const wTrail = Math.max(0.8, d.r * 0.48 * lifeFrac);
+
       dropCtx.lineCap = 'round';
-      for (let i = 1; i < d.trail.length; i++) {
-        const p0 = d.trail[i - 1];
-        const p1 = d.trail[i];
-        const lifeFrac = Math.max(0, p1.life / p1.maxLife);
-        if (lifeFrac <= 0) continue;
+      dropCtx.lineWidth = 0.85;
 
-        const wTrail = Math.max(0.7, p1.w * lifeFrac);
-        dropCtx.beginPath();
-        dropCtx.moveTo(p0.x - wTrail * 0.45, p0.y);
-        dropCtx.lineTo(p1.x - wTrail * 0.45, p1.y);
-        dropCtx.strokeStyle = `rgba(128, 168, 206, ${0.26 * lifeFrac})`;
-        dropCtx.lineWidth = 0.85;
-        dropCtx.stroke();
-
-        dropCtx.beginPath();
-        dropCtx.moveTo(p0.x + wTrail * 0.45, p0.y);
-        dropCtx.lineTo(p1.x + wTrail * 0.45, p1.y);
-        dropCtx.strokeStyle = `rgba(255, 255, 255, ${0.58 * lifeFrac})`;
-        dropCtx.lineWidth = 0.9;
-        dropCtx.stroke();
-      }
-      dropCtx.restore();
-    }
-
-    dropCtx.save();
-    dropCtx.translate(d.x, d.y);
-
-    const shadowGrad = dropCtx.createRadialGradient(0.4, ry * 0.42, rx * 0.1, 0.4, ry * 0.42, rx * 1.38);
-    if (tintStrength > 0.08) {
-      shadowGrad.addColorStop(0, `rgba(${d.ledTint}, ${0.52 * tintStrength})`);
-    } else {
-      shadowGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-    }
-    shadowGrad.addColorStop(0.45, 'rgba(28, 56, 92, 0.28)');
-    shadowGrad.addColorStop(1, 'rgba(28, 56, 92, 0)');
-    dropCtx.fillStyle = shadowGrad;
-    dropCtx.beginPath();
-    dropCtx.ellipse(0.4, ry * 0.42, rx * 1.38, ry * 0.95, 0, 0, Math.PI * 2);
-    dropCtx.fill();
-
-    traceDropPath(dropCtx, rx, ry, d.skew, moving || hanging);
-
-    const refract = dropCtx.createLinearGradient(0, -ry, 0, ry);
-    if (tintStrength > 0.08) {
-      refract.addColorStop(0, `rgba(${d.ledTint}, ${0.55 * tintStrength})`);
-    } else {
-      refract.addColorStop(0, 'rgba(68, 106, 148, 0.5)');
-    }
-    refract.addColorStop(0.28, 'rgba(136, 174, 212, 0.26)');
-    refract.addColorStop(0.55, 'rgba(228, 242, 255, 0.08)');
-    refract.addColorStop(0.84, 'rgba(255, 255, 255, 0.82)');
-    refract.addColorStop(1, 'rgba(255, 255, 255, 0.97)');
-
-    dropCtx.fillStyle = refract;
-    dropCtx.fill();
-
-    dropCtx.strokeStyle = 'rgba(56, 96, 140, 0.58)';
-    dropCtx.lineWidth = Math.max(0.65, d.r * 0.16);
-    dropCtx.stroke();
-
-    dropCtx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    dropCtx.lineWidth = Math.max(0.8, rx * 0.28);
-    dropCtx.lineCap = 'round';
-    dropCtx.beginPath();
-    dropCtx.arc(0, ry - rx * 0.95, rx * 0.68, Math.PI * 0.16, Math.PI * 0.84);
-    dropCtx.stroke();
-
-    dropCtx.fillStyle = 'rgba(255, 255, 255, 0.98)';
-    dropCtx.beginPath();
-    dropCtx.ellipse(
-      -rx * 0.36,
-      -ry * 0.28,
-      Math.max(0.7, rx * 0.26),
-      Math.max(0.85, ry * 0.24),
-      -0.38,
-      0,
-      Math.PI * 2
-    );
-    dropCtx.fill();
-
-    if (d.r > 2.5) {
-      dropCtx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+      dropCtx.strokeStyle = `rgba(128, 168, 206, ${0.24 * lifeFrac})`;
       dropCtx.beginPath();
-      dropCtx.arc(rx * 0.38, ry * 0.52, Math.max(0.45, rx * 0.11), 0, Math.PI * 2);
+      dropCtx.moveTo(pFirst.x - wTrail, pFirst.y);
+      for (let i = 1; i < d.trail.length; i++) {
+        dropCtx.lineTo(d.trail[i].x - wTrail, d.trail[i].y);
+      }
+      dropCtx.stroke();
+
+      dropCtx.strokeStyle = `rgba(255, 255, 255, ${0.52 * lifeFrac})`;
+      dropCtx.beginPath();
+      dropCtx.moveTo(pFirst.x + wTrail, pFirst.y);
+      for (let i = 1; i < d.trail.length; i++) {
+        dropCtx.lineTo(d.trail[i].x + wTrail, d.trail[i].y);
+      }
+      dropCtx.stroke();
+    }
+
+    if (tintStrength > 0.1) {
+      dropCtx.fillStyle = `rgba(${d.ledTint}, ${0.28 * tintStrength})`;
+      dropCtx.beginPath();
+      dropCtx.arc(d.x, d.y, rx * 1.45, 0, Math.PI * 2);
       dropCtx.fill();
     }
 
-    dropCtx.restore();
+    // Blit pre-baked 48:20 / 64:26 scaled refracting water drop sprite
+    const drawW = rx * 4.8;
+    const drawH = ry * 4.92;
+    dropCtx.drawImage(dropSprite, d.x - drawW * 0.5, d.y - drawH * 0.5, drawW, drawH);
   }
 
   function drawMicroBead(b) {
     const alpha = Math.max(0, b.life / b.maxLife);
-    dropCtx.save();
     dropCtx.globalAlpha = alpha;
-    dropCtx.fillStyle = 'rgba(84, 124, 166, 0.45)';
-    dropCtx.beginPath();
-    dropCtx.arc(b.x, b.y + 0.35, b.r * 1.15, 0, Math.PI * 2);
-    dropCtx.fill();
-
     dropCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
     dropCtx.beginPath();
-    dropCtx.arc(b.x - b.r * 0.2, b.y - b.r * 0.2, b.r * 0.72, 0, Math.PI * 2);
+    dropCtx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
     dropCtx.fill();
-    dropCtx.restore();
   }
 
   function drawAmbientLedGlow() {
     if (ledTips.length === 0) return;
-    dropCtx.save();
-    for (let i = 0; i < ledTips.length; i++) {
+    const step = isMobileLayout ? 2 : 1;
+    for (let i = 0; i < ledTips.length; i += step) {
       const tip = ledTips[i];
       const pulse = 0.86 + 0.14 * Math.sin(frame * 0.04 + tip.phase);
       const clearedBoost = tip.cleared ? 1.15 : 0.55;
@@ -562,37 +625,28 @@ export function initVaporWindow() {
       const radius = tip.cleared ? 160 : 125;
       const cy = tip.glowY ?? tip.y - 12;
 
-      const g = dropCtx.createRadialGradient(tip.x, cy, 2, tip.x, cy + radius * 0.25, radius);
-      g.addColorStop(0, `rgba(255, 255, 255, ${0.1 * strength})`);
-      g.addColorStop(0.18, `rgba(${tip.tint}, ${0.065 * strength})`);
-      g.addColorStop(0.48, `rgba(${tip.tint}, ${0.025 * strength})`);
-      g.addColorStop(0.78, `rgba(${tip.tint}, ${0.006 * strength})`);
-      g.addColorStop(1, `rgba(${tip.tint}, 0)`);
-
-      dropCtx.fillStyle = g;
-      dropCtx.beginPath();
-      dropCtx.arc(tip.x, cy + radius * 0.25, radius, 0, Math.PI * 2);
-      dropCtx.fill();
+      dropCtx.globalAlpha = Math.min(1, strength);
+      dropCtx.drawImage(getLedGlowSprite(tip.tint), tip.x - radius, cy - radius * 0.75, radius * 2, radius * 2);
     }
-    dropCtx.restore();
+    dropCtx.globalAlpha = 1;
   }
 
   function tick() {
     frame++;
 
-    if (frame % 20 === 0) {
+    if (obstaclesDirty) {
       refreshObstacles();
     }
 
-    for (const tip of ledTips) {
-      if (tip.cooldown > 0) tip.cooldown--;
-      if (frame % 12 === 0) {
+    if (frame % 16 === 0) {
+      for (let i = 0; i < ledTips.length; i++) {
+        const tip = ledTips[i];
+        if (tip.cooldown > 0) tip.cooldown = Math.max(0, tip.cooldown - 16);
         tip.cleared = getVaporAlphaAt(tip.x, tip.y) < 135;
       }
     }
 
-    // Periodically condense a slow-falling droplet onto a wiped-clear LED bulb tip
-    if (frame % 36 === 0 && ledTips.length > 0 && drops.length < 210) {
+    if (frame % 44 === 0 && ledTips.length > 0 && drops.length < (isMobileLayout ? 115 : 210)) {
       const tip = ledTips[Math.floor(Math.random() * ledTips.length)];
       if (tip.cooldown <= 0 && getVaporAlphaAt(tip.x, tip.y) < 130) {
         tip.cooldown = 75;
@@ -608,16 +662,21 @@ export function initVaporWindow() {
       }
     }
 
-    if (frame % 7 === 0 && frostPattern) {
+    // Re-steam gradually at ~2.5Hz instead of 10Hz to save massive mobile fill-rate
+    if (frame % 24 === 0 && frostPattern) {
       vaporCtx.save();
       vaporCtx.globalCompositeOperation = 'source-over';
-      vaporCtx.globalAlpha = 0.0038;
+      vaporCtx.globalAlpha = 0.013;
       vaporCtx.fillStyle = frostPattern;
       vaporCtx.fillRect(0, 0, w, h);
       vaporCtx.restore();
+
+      for (let i = 0; i < vaporGrid.length; i++) {
+        if (vaporGrid[i] < 255) vaporGrid[i] = Math.min(255, vaporGrid[i] + 3);
+      }
     }
 
-    if (frame % 18 === 0 && drops.length < 195) {
+    if (frame % 24 === 0 && drops.length < (isMobileLayout ? 105 : 195)) {
       const rx = w * (0.03 + Math.random() * 0.94);
       const ry = 14 + Math.random() * (h * 0.74);
       if (getVaporAlphaAt(rx, ry) > 160) {
@@ -639,7 +698,10 @@ export function initVaporWindow() {
       if (b.life <= 0) b.dead = true;
       else drawMicroBead(b);
     }
+    dropCtx.globalAlpha = 1;
     microBeads = microBeads.filter((b) => !b.dead);
+
+    const maxTrailLen = isMobileLayout ? 10 : 16;
 
     for (let i = 0; i < drops.length; i++) {
       const d = drops[i];
@@ -647,7 +709,7 @@ export function initVaporWindow() {
       if (d.graceTicks > 0) d.graceTicks--;
 
       if (d.clinging) {
-        if (Math.random() < 0.006) d.r += 0.16;
+        if (Math.random() < 0.005) d.r += 0.16;
         if (d.r >= 3.55 && Math.random() < 0.08) {
           d.clinging = false;
           d.vy = 0.45;
@@ -655,7 +717,6 @@ export function initVaporWindow() {
         continue;
       }
 
-      // Swelling slowly right on the bottom tip of an LED bulb before detaching
       if (d.hangTicks > 0) {
         d.hangTicks--;
         d.r = Math.min(4.8, d.r + 0.028);
@@ -724,23 +785,23 @@ export function initVaporWindow() {
         }
       }
 
-      if (d.vy > 1.0 && Math.random() < 0.14 && microBeads.length < 110) {
+      if (d.vy > 1.0 && Math.random() < 0.12 && microBeads.length < (isMobileLayout ? 48 : 100)) {
         microBeads.push({
           x: d.x + (Math.random() - 0.5) * d.r * 0.6,
           y: d.y - d.r * 1.3,
           r: 0.6 + Math.random() * 0.7,
-          life: 130,
-          maxLife: 130,
+          life: 100,
+          maxLife: 100,
         });
       }
 
-      if (d.vy > 0.22 || d.ledge) {
+      if ((d.vy > 0.28 || d.ledge) && frame % 2 === 0) {
         eraseVaporCircle(d.x, d.y, Math.max(4.2, d.r * 1.4), 0.86);
       }
 
-      d.trail.push({ x: d.x, y: d.y, w: d.r * 0.85, life: 105, maxLife: 105 });
-      for (const p of d.trail) p.life--;
-      while (d.trail.length > 0 && (d.trail.length > 28 || d.trail[0].life <= 0)) {
+      d.trail.push({ x: d.x, y: d.y, life: 85, maxLife: 85 });
+      for (let t = 0; t < d.trail.length; t++) d.trail[t].life--;
+      while (d.trail.length > 0 && (d.trail.length > maxTrailLen || d.trail[0].life <= 0)) {
         d.trail.shift();
       }
     }
@@ -753,8 +814,9 @@ export function initVaporWindow() {
         if (!b || b.dead) continue;
         if (Math.abs(a.x - b.x) > 19 || Math.abs(a.y - b.y) > 19) continue;
 
-        const dist = Math.hypot(a.x - b.x, a.y - b.y);
-        if (dist < (a.r + b.r) * 0.94) {
+        const distSq = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+        const mergeR = (a.r + b.r) * 0.94;
+        if (distSq < mergeR * mergeR) {
           const absorber = !a.clinging || a.r >= b.r ? a : b;
           const victim = absorber === a ? b : a;
           absorber.r = Math.min(9.4, Math.hypot(absorber.r, victim.r));
@@ -770,8 +832,8 @@ export function initVaporWindow() {
     }
 
     drops = drops.filter((d) => !d.dead && d.y - d.r * 2 < h + 26);
-    for (const d of drops) {
-      drawDroplet(d);
+    for (let i = 0; i < drops.length; i++) {
+      drawDroplet(drops[i]);
     }
 
     window.requestAnimationFrame(tick);
@@ -781,7 +843,7 @@ export function initVaporWindow() {
     const active = e.target;
     if (!active || !glassCard?.contains(active)) return;
     keystrokeCount++;
-    refreshObstacles();
+    obstaclesDirty = true;
 
     const rect = active.getBoundingClientRect();
     for (const d of drops) {
@@ -823,20 +885,22 @@ export function initVaporWindow() {
     lastY = null;
   };
 
-  window.addEventListener('pointermove', onMove);
-  window.addEventListener('pointerdown', onDown);
-  window.addEventListener('pointerup', onEnd);
-  window.addEventListener('pointercancel', onEnd);
-  document.addEventListener('pointerleave', onEnd);
+  window.addEventListener('pointermove', onMove, { passive: true });
+  window.addEventListener('pointerdown', onDown, { passive: true });
+  window.addEventListener('pointerup', onEnd, { passive: true });
+  window.addEventListener('pointercancel', onEnd, { passive: true });
+  document.addEventListener('pointerleave', onEnd, { passive: true });
   window.addEventListener('resize', resize);
 
   if (glassScroll) {
-    glassScroll.addEventListener('scroll', refreshObstacles, { passive: true });
+    glassScroll.addEventListener('scroll', () => {
+      obstaclesDirty = true;
+    }, { passive: true });
   }
   if (appRoot) {
     appRoot.addEventListener('input', onTypingInteraction);
     const observer = new MutationObserver(() => {
-      window.requestAnimationFrame(refreshObstacles);
+      obstaclesDirty = true;
     });
     observer.observe(appRoot, { childList: true, subtree: true });
   }

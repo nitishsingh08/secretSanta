@@ -19,10 +19,42 @@ export function initFrozenCard() {
   const frostCtx = frostCanvas.getContext('2d');
   const debrisCtx = debrisCanvas.getContext('2d');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isCoarse = window.matchMedia('(pointer: coarse)').matches;
 
   // Offscreen frost texture with jagged holes punched out as cells break
   const crustCanvas = document.createElement('canvas');
   const crustCtx = crustCanvas.getContext('2d');
+
+  // Pre-baked sprites eliminate per-frame radial gradients & shadowBlur on mobile
+  const snowPelletSprite = (() => {
+    const s = document.createElement('canvas');
+    s.width = 24;
+    s.height = 24;
+    const ctx = s.getContext('2d');
+    const g = ctx.createRadialGradient(9.5, 9.5, 0, 12, 12, 11);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.65, '#edf4fc');
+    g.addColorStop(1, 'rgba(170, 204, 236, 0.45)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(12, 12, 11, 0, Math.PI * 2);
+    ctx.fill();
+    return s;
+  })();
+
+  const puffSprite = (() => {
+    const s = document.createElement('canvas');
+    s.width = 48;
+    s.height = 48;
+    const ctx = s.getContext('2d');
+    const g = ctx.createRadialGradient(24, 24, 0, 24, 24, 24);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+    g.addColorStop(0.55, 'rgba(232, 244, 255, 0.3)');
+    g.addColorStop(1, 'rgba(232, 244, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 48, 48);
+    return s;
+  })();
 
   let viewW = 0;
   let viewH = 0;
@@ -49,9 +81,10 @@ export function initFrozenCard() {
   let pointerVelY = 0;
 
   function resizeViewportCanvas() {
-    viewDpr = window.devicePixelRatio || 1;
     viewW = window.innerWidth;
     viewH = window.innerHeight;
+    const isMobile = viewW < 820 || isCoarse;
+    viewDpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 2);
     debrisCanvas.width = Math.max(1, Math.floor(viewW * viewDpr));
     debrisCanvas.height = Math.max(1, Math.floor(viewH * viewDpr));
     debrisCtx.setTransform(viewDpr, 0, 0, viewDpr, 0, 0);
@@ -473,7 +506,7 @@ export function initFrozenCard() {
     if (w <= 0 || h <= 0) return;
 
     const computedRadius = parseFloat(window.getComputedStyle(glassCard).borderTopLeftRadius) || 36;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, viewW < 820 || isCoarse ? 1.5 : 2);
 
     if (initializedCard && w === cardW && h === cardH && computedRadius === cardRadius && dpr === cardDpr) {
       return;
@@ -518,8 +551,9 @@ export function initFrozenCard() {
     }));
 
     // Trim oldest soft dust/flakes if debris pool grows very large
-    if (debris.length > 360) {
-      debris.splice(0, debris.length - 360);
+    const debrisCap = viewW < 820 || isCoarse ? 160 : 360;
+    if (debris.length > debrisCap) {
+      debris.splice(0, debris.length - debrisCap);
     }
 
     const pushVx = Math.max(-2.6, Math.min(2.6, pointerVelX * 0.12));
@@ -582,7 +616,7 @@ export function initFrozenCard() {
     }
 
     // 3. Crumbly real snow pellets & snowflakes falling from the fracture
-    const snowCount = 5 + Math.floor(nearEdge * 3);
+    const snowCount = (viewW < 820 || isCoarse ? 3 : 5) + Math.floor(nearEdge * 2);
     for (let i = 0; i < snowCount; i++) {
       const isCrystal = i === 0 && Math.random() < 0.55;
       debris.push({
@@ -717,19 +751,9 @@ export function initFrozenCard() {
       debrisCtx.translate(p.x, p.y);
       debrisCtx.rotate(p.rot);
 
-      // Soft snowy halo so detached pieces read like real packed snow rather than flat polygons
-      debrisCtx.shadowColor = 'rgba(138, 178, 218, 0.42)';
-      debrisCtx.shadowBlur = 4;
-
       tracePolygon(debrisCtx, p.poly);
-      const grad = debrisCtx.createLinearGradient(0, -14, 0, 14);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.55, '#f2f7fd');
-      grad.addColorStop(1, '#c9dff3');
-      debrisCtx.fillStyle = grad;
+      debrisCtx.fillStyle = '#eff6fd';
       debrisCtx.fill();
-
-      debrisCtx.shadowBlur = 0;
 
       // Crumbly snow rim lobes & highlights
       debrisCtx.fillStyle = 'rgba(255, 255, 255, 0.94)';
@@ -762,14 +786,8 @@ export function initFrozenCard() {
       debrisCtx.lineWidth = 0.95;
       debrisCtx.stroke();
     } else if (p.kind === 'snow') {
-      const grad = debrisCtx.createRadialGradient(p.x - p.r * 0.25, p.y - p.r * 0.25, 0, p.x, p.y, p.r);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.65, '#edf4fc');
-      grad.addColorStop(1, 'rgba(170, 204, 236, 0.45)');
-      debrisCtx.fillStyle = grad;
-      debrisCtx.beginPath();
-      debrisCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      debrisCtx.fill();
+      const d = p.r * 2;
+      debrisCtx.drawImage(snowPelletSprite, p.x - p.r, p.y - p.r, d, d);
     } else if (p.kind === 'crystal') {
       debrisCtx.translate(p.x, p.y);
       debrisCtx.rotate(p.rot);
@@ -784,14 +802,8 @@ export function initFrozenCard() {
       }
       debrisCtx.stroke();
     } else if (p.kind === 'puff') {
-      const g = debrisCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-      g.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-      g.addColorStop(0.55, 'rgba(232, 244, 255, 0.3)');
-      g.addColorStop(1, 'rgba(232, 244, 255, 0)');
-      debrisCtx.fillStyle = g;
-      debrisCtx.beginPath();
-      debrisCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      debrisCtx.fill();
+      const d = p.r * 2;
+      debrisCtx.drawImage(puffSprite, p.x - p.r, p.y - p.r, d, d);
     }
 
     debrisCtx.restore();
@@ -942,13 +954,13 @@ export function initFrozenCard() {
 
   window.addEventListener('pointermove', (e) => {
     breakAlongPointer(e.clientX, e.clientY, false);
-  });
+  }, { passive: true });
 
   window.addEventListener('pointerdown', (e) => {
     lastClientX = e.clientX;
     lastClientY = e.clientY;
     breakAlongPointer(e.clientX, e.clientY, true);
-  });
+  }, { passive: true });
 
   const resetPointer = () => {
     lastClientX = null;
