@@ -364,10 +364,15 @@ export function createAppServer({
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
-const shouldCreateDefaultApp = Boolean(process.env.VERCEL || isMain);
-const defaultInstance = shouldCreateDefaultApp ? createAppServer() : null;
+const isTestRun =
+  process.env.NODE_ENV === 'test' ||
+  Boolean(process.env.NODE_TEST_CONTEXT) ||
+  process.execArgv.some((arg) => arg === '--test' || arg.startsWith('--test-')) ||
+  process.argv.some((arg) => arg.endsWith('.test.js'));
 
-if (isMain && defaultInstance) {
+const defaultInstance = !isTestRun ? createAppServer() : null;
+
+if (isMain && !process.env.VERCEL && defaultInstance) {
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '0.0.0.0';
   defaultInstance.server.listen(port, host, () => {
