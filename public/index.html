@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Glass Snow · Secret Santa</title>
+  <link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Playfair+Display:ital,wght@0,700;0,800;1,600;1,700;1,800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- Subtle wintry snow-powder surface texture -->
+  <svg class="snow-texture" aria-hidden="true">
+    <filter id="snowGrain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="matrix" values="
+        0 0 0 0 0.78
+        0 0 0 0 0.86
+        0 0 0 0 0.94
+        0 0 0 0.14 0"/>
+    </filter>
+    <rect width="100%" height="100%" filter="url(#snowGrain)"/>
+  </svg>
+
+  <!-- Authentic glowing Christmas LED string lights with twisted dual wires, diode cores & bloom halos -->
+  <svg class="lights" id="string-lights" viewBox="0 0 1200 104" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+    <defs>
+      <!-- Smooth multi-stop Gaussian LED bloom (faint, natural, zero cutoff) -->
+      <radialGradient id="bloom-warm">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+        <stop offset="14%" stop-color="#fff0ad" stop-opacity="0.48"/>
+        <stop offset="32%" stop-color="#ffd266" stop-opacity="0.22"/>
+        <stop offset="54%" stop-color="#ffb838" stop-opacity="0.08"/>
+        <stop offset="78%" stop-color="#ffa21a" stop-opacity="0.02"/>
+        <stop offset="100%" stop-color="#ff9922" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="bloom-red">
+        <stop offset="0%" stop-color="#fff5f7" stop-opacity="0.9"/>
+        <stop offset="14%" stop-color="#ff6b81" stop-opacity="0.44"/>
+        <stop offset="32%" stop-color="#ff2e4d" stop-opacity="0.2"/>
+        <stop offset="54%" stop-color="#e31230" stop-opacity="0.07"/>
+        <stop offset="78%" stop-color="#c40822" stop-opacity="0.018"/>
+        <stop offset="100%" stop-color="#c40822" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="bloom-gold">
+        <stop offset="0%" stop-color="#fffdf0" stop-opacity="0.92"/>
+        <stop offset="14%" stop-color="#ffe070" stop-opacity="0.48"/>
+        <stop offset="32%" stop-color="#ffbe26" stop-opacity="0.22"/>
+        <stop offset="54%" stop-color="#f29913" stop-opacity="0.08"/>
+        <stop offset="78%" stop-color="#d97f00" stop-opacity="0.02"/>
+        <stop offset="100%" stop-color="#d97f00" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="bloom-green">
+        <stop offset="0%" stop-color="#f4fff8" stop-opacity="0.88"/>
+        <stop offset="14%" stop-color="#5cf298" stop-opacity="0.4"/>
+        <stop offset="32%" stop-color="#1fd466" stop-opacity="0.18"/>
+        <stop offset="54%" stop-color="#12ba56" stop-opacity="0.06"/>
+        <stop offset="78%" stop-color="#0b8f40" stop-opacity="0.015"/>
+        <stop offset="100%" stop-color="#0b8f40" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="bloom-blue">
+        <stop offset="0%" stop-color="#f2faff" stop-opacity="0.9"/>
+        <stop offset="14%" stop-color="#6cc7ff" stop-opacity="0.42"/>
+        <stop offset="32%" stop-color="#299eff" stop-opacity="0.18"/>
+        <stop offset="54%" stop-color="#1c82e8" stop-opacity="0.065"/>
+        <stop offset="78%" stop-color="#0f5bb8" stop-opacity="0.015"/>
+        <stop offset="100%" stop-color="#0f5bb8" stop-opacity="0"/>
+      </radialGradient>
+
+      <!-- Epoxy LED lens shell gradients -->
+      <linearGradient id="lens-warm" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#fff9e0" stop-opacity="0.95"/>
+        <stop offset="45%" stop-color="#ffd46b" stop-opacity="0.88"/>
+        <stop offset="100%" stop-color="#d98b1c" stop-opacity="0.92"/>
+      </linearGradient>
+      <linearGradient id="lens-red" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#ff99a8" stop-opacity="0.92"/>
+        <stop offset="45%" stop-color="#ef1d3c" stop-opacity="0.88"/>
+        <stop offset="100%" stop-color="#87061a" stop-opacity="0.94"/>
+      </linearGradient>
+      <linearGradient id="lens-gold" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#fff0a6" stop-opacity="0.94"/>
+        <stop offset="45%" stop-color="#f5a616" stop-opacity="0.9"/>
+        <stop offset="100%" stop-color="#9e5c00" stop-opacity="0.94"/>
+      </linearGradient>
+      <linearGradient id="lens-green" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#9effc4" stop-opacity="0.92"/>
+        <stop offset="45%" stop-color="#18bd5c" stop-opacity="0.88"/>
+        <stop offset="100%" stop-color="#065928" stop-opacity="0.94"/>
+      </linearGradient>
+      <linearGradient id="lens-blue" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#a8deff" stop-opacity="0.92"/>
+        <stop offset="45%" stop-color="#2291f0" stop-opacity="0.88"/>
+        <stop offset="100%" stop-color="#094a8f" stop-opacity="0.94"/>
+      </linearGradient>
+
+      <!-- Ribbed green LED holder sleeve & wire clamp -->
+      <g id="socket-cap">
+        <path d="M-2.2 -1.5h4.4l-.4 3h-3.6z" fill="#0d2114"/>
+        <rect x="-4" y="1.2" width="8" height="8.5" rx="1.4" fill="#173822"/>
+        <rect x="-4.8" y="8.2" width="9.6" height="2.8" rx="1.2" fill="#234d31"/>
+        <line x1="-2.2" y1="2.2" x2="-2.2" y2="9.6" stroke="#447a55" stroke-width="1" opacity="0.65"/>
+        <line x1="-3.8" y1="5" x2="3.8" y2="5" stroke="#0d2114" stroke-width="0.9"/>
+      </g>
+
+      <!-- Internal LED metal lead frame + bright white diode emitter -->
+      <g id="led-internals">
+        <path d="M-1.5 11.2 L-1.5 18.5 M1.5 11.2 L1.5 17.5 L0.4 19.5" fill="none" stroke="rgba(225,238,252,0.72)" stroke-width="0.85" stroke-linecap="round"/>
+        <circle cx="0" cy="21" r="3.8" fill="#ffffff"/>
+        <circle cx="0" cy="21" r="7" fill="#ffffff" opacity="0.68"/>
+        <path d="M-2.8 13.5 C-3.2 18, -3.2 24, -2 28.5" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.82"/>
+      </g>
+
+      <g id="bulb-warm">
+        <circle cx="0" cy="22" r="145" fill="url(#bloom-warm)" class="led-ambient"/>
+        <circle cx="0" cy="22" r="68" fill="url(#bloom-warm)" class="led-bloom"/>
+        <use href="#socket-cap"/>
+        <path d="M-4.3 11 L4.3 11 L4.8 25.5 C4.8 30.8, 2.7 33.4, 0 33.4 C-2.7 33.4, -4.8 30.8, -4.8 25.5 Z" fill="url(#lens-warm)" stroke="rgba(180,120,25,0.45)" stroke-width="0.6"/>
+        <use href="#led-internals"/>
+      </g>
+
+      <g id="bulb-red">
+        <circle cx="0" cy="22" r="145" fill="url(#bloom-red)" class="led-ambient"/>
+        <circle cx="0" cy="22" r="68" fill="url(#bloom-red)" class="led-bloom"/>
+        <use href="#socket-cap"/>
+        <path d="M-4.3 11 L4.3 11 L4.8 25.5 C4.8 30.8, 2.7 33.4, 0 33.4 C-2.7 33.4, -4.8 30.8, -4.8 25.5 Z" fill="url(#lens-red)" stroke="rgba(130,10,28,0.48)" stroke-width="0.6"/>
+        <use href="#led-internals"/>
+      </g>
+
+      <g id="bulb-gold">
+        <circle cx="0" cy="22" r="145" fill="url(#bloom-gold)" class="led-ambient"/>
+        <circle cx="0" cy="22" r="68" fill="url(#bloom-gold)" class="led-bloom"/>
+        <use href="#socket-cap"/>
+        <path d="M-4.3 11 L4.3 11 L4.8 25.5 C4.8 30.8, 2.7 33.4, 0 33.4 C-2.7 33.4, -4.8 30.8, -4.8 25.5 Z" fill="url(#lens-gold)" stroke="rgba(155,92,0,0.48)" stroke-width="0.6"/>
+        <use href="#led-internals"/>
+      </g>
+
+      <g id="bulb-green">
+        <circle cx="0" cy="22" r="145" fill="url(#bloom-green)" class="led-ambient"/>
+        <circle cx="0" cy="22" r="68" fill="url(#bloom-green)" class="led-bloom"/>
+        <use href="#socket-cap"/>
+        <path d="M-4.3 11 L4.3 11 L4.8 25.5 C4.8 30.8, 2.7 33.4, 0 33.4 C-2.7 33.4, -4.8 30.8, -4.8 25.5 Z" fill="url(#lens-green)" stroke="rgba(8,88,40,0.48)" stroke-width="0.6"/>
+        <use href="#led-internals"/>
+      </g>
+
+      <g id="bulb-blue">
+        <circle cx="0" cy="22" r="145" fill="url(#bloom-blue)" class="led-ambient"/>
+        <circle cx="0" cy="22" r="68" fill="url(#bloom-blue)" class="led-bloom"/>
+        <use href="#socket-cap"/>
+        <path d="M-4.3 11 L4.3 11 L4.8 25.5 C4.8 30.8, 2.7 33.4, 0 33.4 C-2.7 33.4, -4.8 30.8, -4.8 25.5 Z" fill="url(#lens-blue)" stroke="rgba(12,72,140,0.48)" stroke-width="0.6"/>
+        <use href="#led-internals"/>
+      </g>
+    </defs>
+
+    <!-- Soft drop shadow under twisted cable -->
+    <path d="M0 13q100 46 200 0q100 46 200 0q100 46 200 0q100 46 200 0q100 46 200 0q100 46 200 0" fill="none" stroke="rgba(22,48,82,0.16)" stroke-width="4.5"/>
+    <!-- Dark insulated core strand -->
+    <path d="M0 10q100 46 200 0q100 46 200 0q100 46 200 0q100 46 200 0q100 46 200 0q100 46 200 0" fill="none" stroke="#0d2214" stroke-width="3.6"/>
+    <!-- Twisted second green insulated copper wire -->
+    <path d="M0 10.8q100 47.5 200 0q100 47.5 200 0q100 47.5 200 0q100 47.5 200 0q100 47.5 200 0q100 47.5 200 0" fill="none" stroke="#224c30" stroke-width="2.4" stroke-dasharray="8 5"/>
+    <!-- Glossy PVC wire highlight -->
+    <path d="M0 9.6q100 45.2 200 0q100 45.2 200 0q100 45.2 200 0q100 45.2 200 0q100 45.2 200 0q100 45.2 200 0" fill="none" stroke="#4c8760" stroke-width="0.9" stroke-dasharray="5 8" opacity="0.72"/>
+
+    <g class="fairy-bulb" data-vx="28" data-vy="54" data-tint="255,48,74" style="animation-duration:2.3s;animation-delay:-0.2s" transform="translate(28,21) rotate(9)"><use href="#bulb-red"/></g>
+    <g class="fairy-bulb" data-vx="76" data-vy="65" data-tint="255,204,84" style="animation-duration:2.9s;animation-delay:-1.1s" transform="translate(76,31.7) rotate(3)"><use href="#bulb-warm"/></g>
+    <g class="fairy-bulb" data-vx="124" data-vy="65" data-tint="245,172,26" style="animation-duration:2.1s;animation-delay:-0.6s" transform="translate(124,31.7) rotate(-3)"><use href="#bulb-gold"/></g>
+    <g class="fairy-bulb" data-vx="172" data-vy="54" data-tint="40,218,112" style="animation-duration:2.6s;animation-delay:-1.8s" transform="translate(172,21) rotate(-9)"><use href="#bulb-green"/></g>
+
+    <g class="fairy-bulb" data-vx="228" data-vy="54" data-tint="255,204,84" style="animation-duration:3.0s;animation-delay:-0.9s" transform="translate(228,21) rotate(9)"><use href="#bulb-warm"/></g>
+    <g class="fairy-bulb" data-vx="276" data-vy="65" data-tint="46,158,255" style="animation-duration:2.2s;animation-delay:-1.5s" transform="translate(276,31.7) rotate(3)"><use href="#bulb-blue"/></g>
+    <g class="fairy-bulb" data-vx="324" data-vy="65" data-tint="255,48,74" style="animation-duration:2.7s;animation-delay:-0.3s" transform="translate(324,31.7) rotate(-3)"><use href="#bulb-red"/></g>
+    <g class="fairy-bulb" data-vx="372" data-vy="54" data-tint="245,172,26" style="animation-duration:2.4s;animation-delay:-1.9s" transform="translate(372,21) rotate(-9)"><use href="#bulb-gold"/></g>
+
+    <g class="fairy-bulb" data-vx="428" data-vy="54" data-tint="40,218,112" style="animation-duration:2.5s;animation-delay:-0.7s" transform="translate(428,21) rotate(9)"><use href="#bulb-green"/></g>
+    <g class="fairy-bulb" data-vx="476" data-vy="65" data-tint="255,204,84" style="animation-duration:3.1s;animation-delay:-2.1s" transform="translate(476,31.7) rotate(3)"><use href="#bulb-warm"/></g>
+    <g class="fairy-bulb" data-vx="524" data-vy="65" data-tint="255,48,74" style="animation-duration:2.0s;animation-delay:-0.4s" transform="translate(524,31.7) rotate(-3)"><use href="#bulb-red"/></g>
+    <g class="fairy-bulb" data-vx="572" data-vy="54" data-tint="46,158,255" style="animation-duration:2.8s;animation-delay:-1.3s" transform="translate(572,21) rotate(-9)"><use href="#bulb-blue"/></g>
+
+    <g class="fairy-bulb" data-vx="628" data-vy="54" data-tint="245,172,26" style="animation-duration:2.3s;animation-delay:-1.6s" transform="translate(628,21) rotate(9)"><use href="#bulb-gold"/></g>
+    <g class="fairy-bulb" data-vx="676" data-vy="65" data-tint="255,204,84" style="animation-duration:2.9s;animation-delay:-0.5s" transform="translate(676,31.7) rotate(3)"><use href="#bulb-warm"/></g>
+    <g class="fairy-bulb" data-vx="724" data-vy="65" data-tint="40,218,112" style="animation-duration:2.4s;animation-delay:-1.2s" transform="translate(724,31.7) rotate(-3)"><use href="#bulb-green"/></g>
+    <g class="fairy-bulb" data-vx="772" data-vy="54" data-tint="255,48,74" style="animation-duration:2.6s;animation-delay:-2.0s" transform="translate(772,21) rotate(-9)"><use href="#bulb-red"/></g>
+
+    <g class="fairy-bulb" data-vx="828" data-vy="54" data-tint="255,204,84" style="animation-duration:2.2s;animation-delay:-0.8s" transform="translate(828,21) rotate(9)"><use href="#bulb-warm"/></g>
+    <g class="fairy-bulb" data-vx="876" data-vy="65" data-tint="245,172,26" style="animation-duration:3.0s;animation-delay:-1.7s" transform="translate(876,31.7) rotate(3)"><use href="#bulb-gold"/></g>
+    <g class="fairy-bulb" data-vx="924" data-vy="65" data-tint="46,158,255" style="animation-duration:2.5s;animation-delay:-0.1s" transform="translate(924,31.7) rotate(-3)"><use href="#bulb-blue"/></g>
+    <g class="fairy-bulb" data-vx="972" data-vy="54" data-tint="255,204,84" style="animation-duration:2.1s;animation-delay:-1.4s" transform="translate(972,21) rotate(-9)"><use href="#bulb-warm"/></g>
+
+    <g class="fairy-bulb" data-vx="1028" data-vy="54" data-tint="255,48,74" style="animation-duration:2.8s;animation-delay:-0.9s" transform="translate(1028,21) rotate(9)"><use href="#bulb-red"/></g>
+    <g class="fairy-bulb" data-vx="1076" data-vy="65" data-tint="40,218,112" style="animation-duration:2.3s;animation-delay:-1.9s" transform="translate(1076,31.7) rotate(3)"><use href="#bulb-green"/></g>
+    <g class="fairy-bulb" data-vx="1124" data-vy="65" data-tint="245,172,26" style="animation-duration:2.7s;animation-delay:-0.4s" transform="translate(1124,31.7) rotate(-3)"><use href="#bulb-gold"/></g>
+    <g class="fairy-bulb" data-vx="1172" data-vy="54" data-tint="255,204,84" style="animation-duration:2.5s;animation-delay:-1.1s" transform="translate(1172,21) rotate(-9)"><use href="#bulb-warm"/></g>
+  </svg>
+
+  <!-- Soft Santa sleigh & reindeer gliding across the snowy white sky -->
+  <svg class="sleigh-sky" viewBox="0 0 280 75" aria-hidden="true">
+    <defs>
+      <linearGradient id="stardust" x1="0" x2="1">
+        <stop offset="0%" stop-color="#d49e1c" stop-opacity="0"/>
+        <stop offset="100%" stop-color="#e3ad29" stop-opacity="0.4"/>
+      </linearGradient>
+    </defs>
+    <path d="M4 44 Q40 42 74 44" stroke="url(#stardust)" stroke-width="2" fill="none" stroke-dasharray="3 4"/>
+    <g fill="#7d95ad" opacity="0.34">
+      <path d="M210 34c4-4 10-4 14 0l7-5 2 3-5 4c2 3 2 7 0 10l3 8h-3l-2-6-6 1-2 5h-3l2-7c-3-1-6-1-9 0l-2 7h-3l2-8c-2-2-2-6 2-5zm19-10l3-5 2 1-2 4 4-2 1 2-5 2z"/>
+      <circle cx="237" cy="29" r="2.2" fill="#e3263f" opacity="0.85"/>
+      <path d="M170 38c4-4 10-4 14 0l7-5 2 3-5 4c2 3 2 7 0 10l3 8h-3l-2-6-6 1-2 5h-3l2-7c-3-1-6-1-9 0l-2 7h-3l2-8c-2-2-2-6 2-5zm19-10l3-5 2 1-2 4 4-2 1 2-5 2z"/>
+      <path d="M138 42 Q170 34 210 38" fill="none" stroke="#c89a2c" stroke-width="1.2" opacity="0.7"/>
+      <path d="M84 44h48c4 0 8-4 10-10l5 1c-2 9-8 14-16 14H86c-6 0-11-4-11-9h5c1 3 3 4 4 4zm6-14h16l6 10h24l4-10h6c-2 9-5 14-12 14H94l-4-14z"/>
+      <circle cx="108" cy="24" r="6"/>
+      <path d="M102 21c2-6 10-7 14-3l3 2-5 2z"/>
+      <path d="M100 30h16l2 10H98z"/>
+      <circle cx="92" cy="31" r="7"/>
+    </g>
+  </svg>
+
+  <!-- Soft layered snowdrift hills -->
+  <div class="ground ground-back" aria-hidden="true"></div>
+  <div class="ground" aria-hidden="true"></div>
+
+  <!-- Wind-swaying 5,200-needle canvas Christmas trees -->
+  <canvas id="trees-canvas" aria-hidden="true"></canvas>
+
+  <!-- Natural multi-depth falling snow behind glass -->
+  <canvas id="snow-canvas"></canvas>
+
+  <!-- First-page Secret Santa lights-in-glass splash screen -->
+  <section class="intro-screen hidden" id="intro-screen" aria-label="Secret Santa Intro">
+    <canvas id="intro-canvas" role="img" aria-label="Secret Santa written in glowing Christmas lights"></canvas>
+    <button type="button" class="tap-play-btn" id="tap-to-play-btn">
+      Tap to Play
+    </button>
+  </section>
+
+  <!-- Centered Santa + Melting Frosted Glass Stage -->
+  <div class="stage hidden" id="main-stage">
+    <!-- Illustrated interactive Santa Claus peeking over the glass card -->
+    <svg class="santa-peek" id="santa-peek" viewBox="0 0 240 132" role="button" aria-label="Santa Claus peeking over the card">
+      <defs>
+        <linearGradient id="hatRed" x1="0.15" y1="0" x2="0.9" y2="1">
+          <stop offset="0%" stop-color="#ff4d64"/>
+          <stop offset="55%" stop-color="#d41932"/>
+          <stop offset="100%" stop-color="#860c1d"/>
+        </linearGradient>
+        <linearGradient id="coatRed" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ea2c46"/>
+          <stop offset="100%" stop-color="#9e1024"/>
+        </linearGradient>
+        <radialGradient id="skinGrad" cx="46%" cy="38%" r="60%">
+          <stop offset="0%" stop-color="#ffe5d4"/>
+          <stop offset="68%" stop-color="#f8c3a5"/>
+          <stop offset="100%" stop-color="#e39d7b"/>
+        </radialGradient>
+        <radialGradient id="cheekBlush">
+          <stop offset="0%" stop-color="#ff6680" stop-opacity="0.62"/>
+          <stop offset="55%" stop-color="#ff7a90" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#ff7a90" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="noseGrad" cx="38%" cy="32%" r="65%">
+          <stop offset="0%" stop-color="#ff9ea9"/>
+          <stop offset="45%" stop-color="#ee3f58"/>
+          <stop offset="100%" stop-color="#b01c31"/>
+        </radialGradient>
+        <linearGradient id="furGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="72%" stop-color="#f1f6fb"/>
+          <stop offset="100%" stop-color="#cfdceb"/>
+        </linearGradient>
+        <linearGradient id="beardGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="65%" stop-color="#f1f6fb"/>
+          <stop offset="100%" stop-color="#d1deec"/>
+        </linearGradient>
+        <radialGradient id="pomGrad" cx="35%" cy="30%" r="68%">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="70%" stop-color="#ebf2f9"/>
+          <stop offset="100%" stop-color="#c3d3e4"/>
+        </radialGradient>
+      </defs>
+
+      <!-- Coat shoulders stay anchored behind moving head -->
+      <path d="M56 122 C62 96, 86 90, 120 90 C154 90, 178 96, 184 122 Z" fill="url(#coatRed)"/>
+
+      <!-- Reactive head & facial features -->
+      <g id="santa-head">
+        <path d="M72 52 C74 14, 126 2, 164 24 C178 32, 186 44, 182 54 C174 58, 164 52, 158 46 C148 37, 130 37, 110 44 Z" fill="url(#hatRed)"/>
+        <path d="M98 34 C122 22, 150 24, 168 38" fill="none" stroke="#ff8293" stroke-width="2.2" stroke-linecap="round" opacity="0.45"/>
+        <g class="santa-pom">
+          <circle cx="183" cy="52" r="11" fill="url(#pomGrad)" stroke="#cad8e7" stroke-width="0.8"/>
+          <circle cx="177" cy="48" r="5" fill="#fff" opacity="0.8"/>
+          <circle cx="187" cy="47" r="4.5" fill="#fff" opacity="0.7"/>
+        </g>
+
+        <circle cx="74" cy="68" r="8" fill="#ebb091"/>
+        <circle cx="166" cy="68" r="8" fill="#ebb091"/>
+        <ellipse cx="120" cy="68" rx="44" ry="30" fill="url(#skinGrad)"/>
+
+        <path d="M68 55 C64 42, 76 37, 89 40 C99 33, 112 34, 120 35 C128 34, 141 33, 151 40 C164 37, 176 42, 172 55 C154 51, 136 49, 120 49 C104 49, 86 51, 68 55 Z" fill="url(#furGrad)" stroke="#c7d6e6" stroke-width="0.9"/>
+
+        <path id="santa-brow-l" d="M89 56.5 C95 50.5, 105 50.5, 110 55.5" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+        <path id="santa-brow-r" d="M130 55.5 C135 50.5, 145 50.5, 151 56.5" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+
+        <!-- Left eye: open tracking, happy crescent, or shut for PIN privacy -->
+        <g id="santa-eye-l" class="santa-eye">
+          <ellipse cx="100" cy="64.5" rx="5.8" ry="5.5" fill="#fffaf7"/>
+          <g id="santa-pupil-l">
+            <circle cx="100" cy="64.5" r="3.9" fill="#2a1517"/>
+            <circle cx="98.6" cy="62.8" r="1.5" fill="#fff"/>
+            <circle cx="101.4" cy="66.1" r="0.6" fill="#fff" opacity="0.8"/>
+          </g>
+        </g>
+        <path id="santa-eye-happy-l" d="M94 65.5 Q100 59.5 106 65.5" fill="none" stroke="#2a1517" stroke-width="2.6" stroke-linecap="round" style="display:none"/>
+        <path id="santa-eye-shut-l" d="M94 63.5 Q100 68.5 106 63.5" fill="none" stroke="#2a1517" stroke-width="2.5" stroke-linecap="round" style="display:none"/>
+
+        <!-- Right eye -->
+        <g id="santa-eye-r" class="santa-eye">
+          <ellipse cx="140" cy="64.5" rx="5.8" ry="5.5" fill="#fffaf7"/>
+          <g id="santa-pupil-r">
+            <circle cx="140" cy="64.5" r="3.9" fill="#2a1517"/>
+            <circle cx="138.6" cy="62.8" r="1.5" fill="#fff"/>
+            <circle cx="141.4" cy="66.1" r="0.6" fill="#fff" opacity="0.8"/>
+          </g>
+        </g>
+        <path id="santa-eye-happy-r" d="M134 65.5 Q140 59.5 146 65.5" fill="none" stroke="#2a1517" stroke-width="2.6" stroke-linecap="round" style="display:none"/>
+        <path id="santa-eye-shut-r" d="M134 63.5 Q140 68.5 146 63.5" fill="none" stroke="#2a1517" stroke-width="2.5" stroke-linecap="round" style="display:none"/>
+
+        <circle id="santa-cheek-l" cx="88" cy="74" r="11" fill="url(#cheekBlush)"/>
+        <circle id="santa-cheek-r" cx="152" cy="74" r="11" fill="url(#cheekBlush)"/>
+
+        <path d="M74 68 C67 84, 71 104, 86 113 C95 123, 107 126, 120 125 C133 126, 145 123, 154 113 C169 104, 173 84, 166 68 C156 76, 140 74, 120 74 C100 74, 84 76, 74 68 Z" fill="url(#beardGrad)" stroke="#c7d6e6" stroke-width="0.9"/>
+        <path d="M88 94 C94 104, 104 108, 112 103 M128 103 C136 108, 146 104, 152 94 M104 114 C112 120, 128 120, 136 114" fill="none" stroke="#c8d8e8" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
+
+        <!-- Expressions: smile, happy laugh, surprised oops -->
+        <path id="santa-mouth-smile" d="M111 84 Q120 92 129 84" fill="none" stroke="#a62d3f" stroke-width="2.6" stroke-linecap="round"/>
+        <g id="santa-mouth-laugh" style="display:none">
+          <path d="M109 82 Q120 98 131 82 Q120 85 109 82 Z" fill="#8f1e2e"/>
+          <ellipse cx="120" cy="90" rx="4.5" ry="2.2" fill="#ff7d91"/>
+        </g>
+        <ellipse id="santa-mouth-oops" cx="120" cy="87.5" rx="3.4" ry="4.2" fill="#8f1e2e" style="display:none"/>
+
+        <path id="santa-mustache" class="santa-part" d="M120 74 C106 67, 86 73, 81 83 C89 89, 105 87, 120 79 C135 87, 151 89, 159 83 C154 73, 134 67, 120 74 Z" fill="#ffffff" stroke="#cddce9" stroke-width="0.9"/>
+
+        <g id="santa-nose" class="santa-part">
+          <ellipse cx="120" cy="71" rx="8.2" ry="6.8" fill="url(#noseGrad)"/>
+          <ellipse cx="117.3" cy="68.5" rx="2.3" ry="1.4" transform="rotate(-18 117.3 68.5)" fill="#ffd1d8" opacity="0.75"/>
+        </g>
+      </g>
+
+      <ellipse cx="47" cy="126" rx="18" ry="4" fill="#1b3a5c" opacity="0.22"/>
+      <ellipse cx="193" cy="126" rx="18" ry="4" fill="#1b3a5c" opacity="0.22"/>
+
+      <rect x="31" y="109" width="32" height="10" rx="5" fill="url(#furGrad)" stroke="#c7d6e6" stroke-width="0.8"/>
+      <path d="M32 117 C31 103, 47 100, 56 108 C61 106, 65 111, 61 117 C58 123, 35 124, 32 117 Z" fill="url(#hatRed)"/>
+
+      <rect x="177" y="109" width="32" height="10" rx="5" fill="url(#furGrad)" stroke="#c7d6e6" stroke-width="0.8"/>
+      <path d="M208 117 C209 103, 193 100, 184 108 C179 106, 175 111, 179 117 C182 123, 205 124, 208 117 Z" fill="url(#hatRed)"/>
+    </svg>
+
+    <main class="glass" id="glass-card" aria-live="polite">
+      <!-- Melting clear water drips hanging seamlessly from the bottom glass edge -->
+      <svg class="melt-edge" viewBox="0 0 400 28" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="meltWater" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="rgba(220,238,255,0.08)"/>
+            <stop offset="28%" stop-color="rgba(162,198,232,0.36)"/>
+            <stop offset="72%" stop-color="rgba(240,248,255,0.82)"/>
+            <stop offset="100%" stop-color="rgba(255,255,255,0.96)"/>
+          </linearGradient>
+        </defs>
+        <path d="M24 0 Q42 0 46 9 Q49 19 53 19 Q57 19 60 9 Q64 0 88 0 Q106 0 110 6 Q113 13 116 13 Q119 13 122 6 Q126 0 176 0 Q192 0 196 11 Q199 24 204 24 Q209 24 212 11 Q216 0 268 0 Q284 0 288 7 Q291 15 295 15 Q299 15 302 7 Q306 0 338 0 Q350 0 353 9 Q356 19 360 19 Q364 19 367 9 Q371 0 380 0 L24 0 Z" fill="url(#meltWater)" stroke="rgba(84,126,170,0.48)" stroke-width="0.9"/>
+        <ellipse cx="52" cy="14" rx="1.6" ry="2.6" fill="#fff" opacity="0.92"/>
+        <ellipse cx="202.8" cy="17.5" rx="2" ry="3.5" fill="#fff" opacity="0.94"/>
+        <ellipse cx="294.2" cy="10.8" rx="1.4" ry="2.1" fill="#fff" opacity="0.9"/>
+        <ellipse cx="359" cy="13.8" rx="1.5" ry="2.6" fill="#fff" opacity="0.92"/>
+      </svg>
+
+      <div class="glass-scroll">
+        <div class="glass-topbar">
+          <button type="button" class="pill-btn hidden" id="nav-home-btn" title="Back to Home">← Home</button>
+          <button type="button" class="pill-btn hidden" id="room-code-pill" title="Copy room invite link"></button>
+          <button type="button" class="pill-btn icon-only" id="sound-toggle-btn" title="Toggle sound effects" aria-label="Toggle sound effects"></button>
+        </div>
+
+        <div id="app-root"></div>
+      </div>
+
+      <!-- Breakable frozen ice-and-snow crust across the middle card -->
+      <canvas class="card-frost-canvas" id="card-frost-canvas" aria-hidden="true"></canvas>
+    </main>
+  </div>
+
+  <!-- Full-display vaporized condensation layer + dynamic falling water droplets -->
+  <canvas id="vapor-canvas" aria-hidden="true"></canvas>
+  <canvas id="droplets-canvas" aria-hidden="true"></canvas>
+
+  <!-- Broken falling snow chunks & ice crystals tumbling off the middle card -->
+  <canvas id="card-debris-canvas" aria-hidden="true"></canvas>
+
+  <!-- Celebration confetti bursts in front of glass -->
+  <canvas id="confetti-canvas"></canvas>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" aria-live="assertive"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

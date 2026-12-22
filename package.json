@@ -1,0 +1,19 @@
+{
+  "name": "glass-snow-secret-santa",
+  "version": "1.0.0",
+  "description": "Glass Snow Secret Santa full-stack gift exchange app with shared rooms, SQLite persistence, festive audio, and celebration animations",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mongodb": "^7.10.1"
+  }
+}
